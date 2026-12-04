@@ -1,0 +1,8 @@
+# Default configuration for new OpenSSH Legacy Backports installations.
+# Install the account's public key in authorized_keys before connecting.
+PubkeyAuthentication yes
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin prohibit-password
+
+Subsystem sftp /usr/lib/openssh/sftp-server
