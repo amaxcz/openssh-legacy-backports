@@ -1,0 +1,199 @@
+name: Build & Publish Static OpenSSH
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      attest:
+        description: "Attest the build without publishing it to APT"
+        required: false
+        type: boolean
+        default: false
+      publish:
+        description: "Publish built .deb to gh-pages APT repository (requires GPG_PRIVATE_KEY secret)"
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: openssh-apt-publish
+  cancel-in-progress: false
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    container:
+      image: ubuntu:26.04
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Enable deb-src and install build toolchain
+        run: |
+          if [ -f /etc/apt/sources.list.d/ubuntu.sources ]; then
+            sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
+          fi
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            autoconf \
+            automake \
+            autopoint \
+            binutils \
+            build-essential \
+            ca-certificates \
+            cmake \
+            debhelper \
+            dpkg-dev \
+            gengetopt \
+            gettext \
+            coreutils \
+            git \
+            gnulib \
+            gperf \
+            gpg \
+            gpg-agent \
+            gpgv \
+            gtk-doc-tools \
+            libtool \
+            meson \
+            ninja-build \
+            patch \
+            perl \
+            pkg-config \
+            publicsuffix \
+            python3
+
+      - name: Resolve Ubuntu source pins for initial build
+        run: |
+          if python3 -c 'import sys, tomllib; data=tomllib.load(open("sources.lock", "rb")); sys.exit(0 if any(x["version"] == "0" for x in data["ubuntu_sources"].values()) else 1)'; then
+            python3 scripts/resolve_sources.py --use-apt --write
+          fi
+
+      - name: Build static musl + libraries + OpenSSH
+        run: python3 scripts/build_static.py --skip-apt-update
+
+      - name: Package .deb
+        run: python3 scripts/package_deb.py
+
+      - name: Verify DSA and modern host keys from the package
+        run: bash scripts/check_host_keys.sh work/dist/*.deb
+
+      - name: Record the build inputs
+        run: |
+          {
+            printf 'Source commit: %s\n\n' "$GITHUB_SHA"
+            cat sources.lock
+            printf '\nOpenSSH patch SHA-256 digests (Alpine fallback is conditional):\n'
+            sha256sum patches/openssh/*.patch patches/alpine/openssh/pw.patch
+          } > work/dist/build-inputs.txt
+
+      - name: Attest the package and build inputs
+        if: github.event_name == 'workflow_dispatch' && (inputs.attest || inputs.publish)
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: |
+            work/dist/*.deb
+            work/dist/build-inputs.txt
+          create-storage-record: false
+
+      - name: Upload .deb package and OpenSSH version info
+        uses: actions/upload-artifact@v4
+        with:
+          name: openssh-legacy-static-amd64
+          path: |
+            work/dist/*.deb
+            work/dist/ssh-V.txt
+            work/dist/sshd-V.txt
+            work/dist/build-inputs.txt
+          retention-days: 7
+
+  publish:
+    needs: [build]
+    if: github.event_name == 'workflow_dispatch' && inputs.publish == true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+      deployments: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download built .deb package
+        uses: actions/download-artifact@v4
+        with:
+          name: openssh-legacy-static-amd64
+          path: new_debs
+
+      - name: Fetch existing gh-pages pool and publish signed APT repository
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          mkdir -p old_pages/pool
+          if git ls-remote --exit-code --heads origin gh-pages >/dev/null 2>&1; then
+            git fetch origin gh-pages --depth=1
+            git archive FETCH_HEAD | tar -x -C old_pages
+          fi
+
+          : "${GPG_PRIVATE_KEY:?GPG_PRIVATE_KEY secret is required to publish official repository}"
+          printf '%s\n' "$GPG_PRIVATE_KEY" | gpg --batch --import
+          key_id=$(gpg --list-secret-keys --with-colons | awk -F: '/^sec:/ {print $5; exit}')
+
+          python3 apt_repo.py \
+            --config config.toml \
+            --input-dir new_debs \
+            --input-dir old_pages/pool \
+            --output-dir gh_pages_out \
+            --gpg-key-id "$key_id" \
+            --gpg-passphrase-env GPG_PASSPHRASE
+
+          apt_base_url=$(python3 -c 'import tomllib; print(tomllib.load(open("config.toml","rb"))["apt"]["base_url"].rstrip("/"))')
+          apt_host=$(printf '%s\n' "$apt_base_url" | sed -E 's#^https?://([^/:]+).*#\1#')
+          case "$apt_host" in
+            ""|*.github.io) ;;
+            *) printf '%s\n' "$apt_host" > gh_pages_out/CNAME ;;
+          esac
+
+          cd gh_pages_out
+          git init -b gh-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Update APT repository ($(date -u +%Y-%m-%dT%H:%M:%SZ))"
+          git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+          git push --force origin gh-pages
+
+      - name: Smoke-check published endpoints
+        if: success()
+        run: |
+          apt_base_url=$(python3 -c 'import tomllib; print(tomllib.load(open("config.toml","rb"))["apt"]["base_url"].rstrip("/"))')
+          apt_suite=$(python3 -c 'import tomllib; print(tomllib.load(open("config.toml","rb"))["apt"]["suite"])')
+          https_base="https://${apt_base_url#http://}"
+          https_base="${https_base#https://}"
+          https_base="https://$https_base"
+          for path in "/dists/${apt_suite}/InRelease" "/releases.json" "/"; do
+            ok=0
+            for attempt in 1 2 3; do
+              if curl -fsSI --max-time 15 "${https_base}${path}" >/dev/null 2>&1; then
+                echo "OK: ${https_base}${path}"
+                ok=1
+                break
+              fi
+              sleep 10
+            done
+            if [ "$ok" -ne 1 ]; then
+              echo "::warning::${https_base}${path} did not respond after 3 attempts."
+            fi
+          done

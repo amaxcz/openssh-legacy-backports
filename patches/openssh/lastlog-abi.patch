@@ -1,0 +1,135 @@
+Description: Add default-off RecordLastLog and use the Linux x86-64 glibc 292-byte lastlog file ABI when OpenSSH is built against musl. Keep PrintLastLog as a separate display setting.
+Origin: other
+Forwarded: not-needed
+Author: Aleksey Maximov
+Last-Update: 2026-12-04
+
+--- a/loginrec.c
++++ b/loginrec.c
+@@ -1524,6 +1524,40 @@
+ 
+ #ifdef USE_LASTLOG
+ 
++#ifdef OPENSSH_LEGACY_ACCOUNTING
++#if !defined(__linux__) || !defined(__x86_64__)
++#error "Legacy lastlog file ABI is supported only on Linux x86-64"
++#endif
++/* Linux x86-64 glibc lastlog file ABI; musl uses a 64-bit time_t. */
++struct openssh_legacy_lastlog {
++	int32_t ll_time;
++	char ll_line[32];
++	char ll_host[256];
++};
++typedef char openssh_legacy_lastlog_size_check[
++	sizeof(struct openssh_legacy_lastlog) == 292 ? 1 : -1];
++
++static void
++openssh_legacy_lastlog_from_native(struct openssh_legacy_lastlog *dst,
++	const struct lastlog *src)
++{
++	memset(dst, 0, sizeof(*dst));
++	dst->ll_time = (int32_t)src->ll_time;
++	memcpy(dst->ll_line, src->ll_line, sizeof(dst->ll_line));
++	memcpy(dst->ll_host, src->ll_host, sizeof(dst->ll_host));
++}
++
++static void
++openssh_legacy_lastlog_to_native(struct lastlog *dst,
++	const struct openssh_legacy_lastlog *src)
++{
++	memset(dst, 0, sizeof(*dst));
++	dst->ll_time = src->ll_time;
++	memcpy(dst->ll_line, src->ll_line, sizeof(src->ll_line));
++	memcpy(dst->ll_host, src->ll_host, sizeof(src->ll_host));
++}
++#endif
++
+ #if !defined(LASTLOG_WRITE_PUTUTXLINE) || !defined(HAVE_GETLASTLOGXBYNAME)
+ /* open the file (using filemode) and seek to the login entry */
+ static int
+@@ -1558,7 +1592,12 @@
+ 
+ 	if (S_ISREG(st.st_mode)) {
+ 		/* find this uid's offset in the lastlog file */
+-		offset = (off_t) ((u_long)li->uid * sizeof(struct lastlog));
++#ifdef OPENSSH_LEGACY_ACCOUNTING
++		offset = (off_t)((u_long)li->uid *
++		    sizeof(struct openssh_legacy_lastlog));
++#else
++		offset = (off_t)((u_long)li->uid * sizeof(struct lastlog));
++#endif
+ 
+ 		if (lseek(*fd, offset, SEEK_SET) != offset) {
+ 			logit("%s: %s->lseek(): %s", __func__,
+@@ -1589,6 +1628,9 @@
+ lastlog_write_entry(struct logininfo *li)
+ {
+ 	struct lastlog last;
++#ifdef OPENSSH_LEGACY_ACCOUNTING
++	struct openssh_legacy_lastlog disk_last;
++#endif
+ 	int fd;
+ 
+ 	switch(li->type) {
+@@ -1604,7 +1646,13 @@
+ 			return (0);
+ 
+ 		/* write the entry */
++#ifdef OPENSSH_LEGACY_ACCOUNTING
++		openssh_legacy_lastlog_from_native(&disk_last, &last);
++		if (atomicio(vwrite, fd, &disk_last, sizeof(disk_last)) !=
++		    sizeof(disk_last)) {
++#else
+ 		if (atomicio(vwrite, fd, &last, sizeof(last)) != sizeof(last)) {
++#endif
+ 			close(fd);
+ 			logit("%s: Error writing to %s: %s", __func__,
+ 			    LASTLOG_FILE, strerror(errno));
+@@ -1642,19 +1690,35 @@
+ lastlog_get_entry(struct logininfo *li)
+ {
+ 	struct lastlog last;
++#ifdef OPENSSH_LEGACY_ACCOUNTING
++	struct openssh_legacy_lastlog disk_last;
++#endif
+ 	int fd, ret;
+ 
+ 	if (!lastlog_openseek(li, &fd, O_RDONLY))
+ 		return (0);
+ 
++#ifdef OPENSSH_LEGACY_ACCOUNTING
++	ret = atomicio(read, fd, &disk_last, sizeof(disk_last));
++#else
+ 	ret = atomicio(read, fd, &last, sizeof(last));
++#endif
+ 	close(fd);
+ 
+ 	switch (ret) {
+ 	case 0:
++#ifdef OPENSSH_LEGACY_ACCOUNTING
++		memset(&disk_last, '\0', sizeof(disk_last));
++#else
+ 		memset(&last, '\0', sizeof(last));
++#endif
+ 		/* FALLTHRU */
++#ifdef OPENSSH_LEGACY_ACCOUNTING
++	case sizeof(disk_last):
++		openssh_legacy_lastlog_to_native(&last, &disk_last);
++#else
+ 	case sizeof(last):
++#endif
+ 		line_fullname(li->line, last.ll_line, sizeof(li->line));
+ 		strlcpy(li->hostname, last.ll_host,
+ 		    MIN_SIZEOF(li->hostname, last.ll_host));
+@@ -1666,7 +1730,11 @@
+ 		return (0);
+ 	default:
+ 		error("%s: Error reading from %s: Expecting %d, got %d",
++#ifdef OPENSSH_LEGACY_ACCOUNTING
++		    __func__, LASTLOG_FILE, (int)sizeof(disk_last), ret);
++#else
+ 		    __func__, LASTLOG_FILE, (int)sizeof(last), ret);
++#endif
+ 		return (0);
+ 	}
+ 

@@ -1,0 +1,46 @@
+Description: Append legacy KEX and host-key algorithms to upstream defaults for compatibility with older SSH peers while retaining upstream algorithms.
+Origin: other
+Forwarded: not-needed
+Author: Aleksey Maximov
+Last-Update: 2026-12-04
+
+--- a/myproposal.h
++++ b/myproposal.h
+@@ -24,7 +24,7 @@
+  * THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+  */
+ 
+-#define KEX_SERVER_KEX	\
++#define KEX_COMMON_KEX	\
+ 	"mlkem768x25519-sha256," \
+ 	"sntrup761x25519-sha512," \
+ 	"sntrup761x25519-sha512@openssh.com," \
+@@ -34,11 +34,14 @@
+ 	"ecdh-sha2-nistp384," \
+ 	"ecdh-sha2-nistp521" \
+ 
+-#define KEX_CLIENT_KEX KEX_SERVER_KEX "," \
++#define KEX_SERVER_KEX KEX_COMMON_KEX ",diffie-hellman-group1-sha1"
++
++#define KEX_CLIENT_KEX KEX_COMMON_KEX "," \
+ 	"diffie-hellman-group-exchange-sha256," \
+ 	"diffie-hellman-group16-sha512," \
+ 	"diffie-hellman-group18-sha512," \
+-	"diffie-hellman-group14-sha256"
++	"diffie-hellman-group14-sha256," \
++	"diffie-hellman-group1-sha1"
+ 
+ #define	KEX_DEFAULT_PK_ALG	\
+ 	"ssh-ed25519-cert-v01@openssh.com," \
+@@ -63,9 +66,9 @@
+ 	"ssh-mldsa44-ed25519"
+ 
+ #ifdef WITH_DSA
+-#define KEX_DEFAULT_HOSTKEY_ALG KEX_DEFAULT_PK_ALG ",ssh-dss"
++#define KEX_DEFAULT_HOSTKEY_ALG KEX_DEFAULT_PK_ALG ",ssh-rsa,ssh-dss"
+ #else
+-#define KEX_DEFAULT_HOSTKEY_ALG KEX_DEFAULT_PK_ALG
++#define KEX_DEFAULT_HOSTKEY_ALG KEX_DEFAULT_PK_ALG ",ssh-rsa"
+ #endif
+ 
+ #define	KEX_SERVER_ENCRYPT \

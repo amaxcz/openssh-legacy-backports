@@ -1,0 +1,62 @@
+#!/bin/sh
+set -e
+
+case "$1" in
+  configure)
+    if ! getent passwd sshd >/dev/null 2>&1; then
+      if command -v adduser >/dev/null 2>&1; then
+        adduser --system --group --no-create-home --home /var/empty --shell /bin/false sshd >/dev/null 2>&1 || true
+      fi
+      if ! getent passwd sshd >/dev/null 2>&1 && command -v useradd >/dev/null 2>&1; then
+        useradd --system --no-create-home --home-dir /var/empty --shell /bin/false sshd >/dev/null 2>&1 || true
+      fi
+    fi
+    if ! getent passwd sshd >/dev/null 2>&1; then
+      echo "Required system user 'sshd' could not be created." >&2
+      exit 1
+    fi
+    mkdir -p /run/sshd
+    chmod 0755 /run/sshd
+
+    if [ -x /etc/init.d/ssh ] && command -v update-rc.d >/dev/null 2>&1; then
+      update-rc.d ssh defaults >/dev/null 2>&1 || true
+    fi
+
+    if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+      if [ -e /var/lib/systemd/deb-systemd-helper-masked/ssh.service ]; then
+        if command -v deb-systemd-helper >/dev/null 2>&1; then
+          deb-systemd-helper unmask ssh.service >/dev/null 2>&1 || true
+        fi
+        if [ -L /etc/systemd/system/ssh.service ] && \
+           [ "$(readlink /etc/systemd/system/ssh.service 2>/dev/null || true)" = "/dev/null" ]; then
+          rm -f /etc/systemd/system/ssh.service
+        fi
+        systemctl unmask ssh.service >/dev/null 2>&1 || true
+      fi
+      systemctl daemon-reload >/dev/null 2>&1 || true
+      systemctl enable ssh.service >/dev/null 2>&1 || true
+    fi
+
+    if [ -x /etc/init.d/ssh ] && command -v invoke-rc.d >/dev/null 2>&1; then
+      if [ -r /etc/default/ssh ]; then
+        . /etc/default/ssh
+      fi
+      set -f
+      if /usr/sbin/sshd -t ${SSHD_OPTS:-}; then
+        if invoke-rc.d --quiet ssh status >/dev/null 2>&1; then
+          action=restart
+        else
+          action=start
+        fi
+        if ! invoke-rc.d ssh "$action"; then
+          echo "ssh $action failed. Check the service log before closing your current SSH session." >&2
+        fi
+      else
+        echo "sshd configuration test failed; automatic start/restart skipped." >&2
+      fi
+    fi
+    ;;
+  abort-upgrade|abort-remove|abort-deconfigure) ;;
+  *) echo "postinst called with unknown argument '$1'" >&2; exit 1 ;;
+esac
+exit 0

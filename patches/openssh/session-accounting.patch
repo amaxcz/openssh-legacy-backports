@@ -1,0 +1,619 @@
+Description: Add default-off Utmp and Wtmp sshd options and gate session accounting writes on them. When enabled, encode and read Linux x86-64 glibc utmp/wtmp records from a musl build; protect direct file updates with locks and restore the previous file length after a short append.
+Origin: other
+Forwarded: not-needed
+Author: Aleksey Maximov
+Last-Update: 2026-12-04
+
+--- a/defines.h
++++ b/defines.h
+@@ -857,6 +857,13 @@
+ #    endif
+ #  endif
+ #endif
++#ifdef OPENSSH_LEGACY_ACCOUNTING
++# undef UTMP_FILE
++# define UTMP_FILE "/var/run/utmp"
++# undef WTMP_FILE
++# define WTMP_FILE "/var/log/wtmp"
++#endif
++
+ /* pick up the user's location for lastlog if given */
+ #ifndef LASTLOG_FILE
+ #  ifdef _PATH_LASTLOG
+--- a/loginrec.c
++++ b/loginrec.c
+@@ -134,6 +134,7 @@
+ #include <netinet/in.h>
+ 
+ #include <stdlib.h>
++#include <stdint.h>
+ #include <errno.h>
+ #include <fcntl.h>
+ #include <paths.h>
+@@ -433,19 +434,24 @@
+ #endif
+ #ifdef USE_LASTLOG
+ 	if (li->type == LTYPE_LOGIN)
+-		lastlog_write_entry(li);
++		if (li->record_lastlog)
++			lastlog_write_entry(li);
+ #endif
+ #ifdef USE_UTMP
+-	utmp_write_entry(li);
++	if (li->record_utmp)
++		utmp_write_entry(li);
+ #endif
+ #ifdef USE_WTMP
+-	wtmp_write_entry(li);
++	if (li->record_wtmp)
++		wtmp_write_entry(li);
+ #endif
+ #ifdef USE_UTMPX
+-	utmpx_write_entry(li);
++	if (li->record_utmp)
++		utmpx_write_entry(li);
+ #endif
+ #ifdef USE_WTMPX
+-	wtmpx_write_entry(li);
++	if (li->record_wtmp)
++		wtmpx_write_entry(li);
+ #endif
+ #ifdef USE_WTMPDB
+ 	wtmpdb_write_entry(li);
+@@ -472,16 +478,20 @@
+ 	li->type = LTYPE_LOGIN;
+ 	login_set_current_time(li);
+ # ifdef USE_UTMP
+-	utmp_write_entry(li);
++	if (li->record_utmp)
++		utmp_write_entry(li);
+ # endif
+ # ifdef USE_WTMP
+-	wtmp_write_entry(li);
++	if (li->record_wtmp)
++		wtmp_write_entry(li);
+ # endif
+ # ifdef USE_UTMPX
+-	utmpx_write_entry(li);
++	if (li->record_utmp)
++		utmpx_write_entry(li);
+ # endif
+ # ifdef USE_WTMPX
+-	wtmpx_write_entry(li);
++	if (li->record_wtmp)
++		wtmpx_write_entry(li);
+ # endif
+ 	return (0);
+ }
+@@ -800,6 +810,50 @@
+  ** Low-level utmp functions
+  **/
+ 
++#ifdef OPENSSH_LEGACY_ACCOUNTING
++/* Linux x86-64 glibc utmp file ABI; musl uses a 64-bit timeval here. */
++struct openssh_legacy_utmp {
++	int16_t ut_type;
++	int32_t ut_pid;
++	char ut_line[32];
++	char ut_id[4];
++	char ut_user[32];
++	char ut_host[256];
++	struct {
++		int16_t e_termination;
++		int16_t e_exit;
++	} ut_exit;
++	int32_t ut_session;
++	struct {
++		int32_t tv_sec;
++		int32_t tv_usec;
++	} ut_tv;
++	int32_t ut_addr_v6[4];
++	char reserved[20];
++};
++typedef char openssh_legacy_utmp_size_check[
++    sizeof(struct openssh_legacy_utmp) == 384 ? 1 : -1];
++
++static void
++openssh_legacy_utmp_from_native(struct openssh_legacy_utmp *dst,
++    const struct utmp *src)
++{
++	memset(dst, 0, sizeof(*dst));
++	dst->ut_type = src->ut_type;
++	dst->ut_pid = (int32_t)src->ut_pid;
++	memcpy(dst->ut_line, src->ut_line, sizeof(dst->ut_line));
++	memcpy(dst->ut_id, src->ut_id, sizeof(dst->ut_id));
++	memcpy(dst->ut_user, src->ut_name, sizeof(dst->ut_user));
++	memcpy(dst->ut_host, src->ut_host, sizeof(dst->ut_host));
++	memcpy(&dst->ut_exit, &src->ut_exit, sizeof(dst->ut_exit));
++	dst->ut_session = (int32_t)src->ut_session;
++	dst->ut_tv.tv_sec = (int32_t)src->ut_tv.tv_sec;
++	dst->ut_tv.tv_usec = (int32_t)src->ut_tv.tv_usec;
++	memcpy(dst->ut_addr_v6, src->ut_addr_v6, sizeof(dst->ut_addr_v6));
++	memcpy(dst->reserved, src->__unused, sizeof(dst->reserved));
++}
++#endif
++
+ /* FIXME: (ATL) utmp_write_direct needs testing */
+ #ifdef USE_UTMP
+ 
+@@ -831,84 +885,115 @@
+ static int
+ utmp_write_direct(struct logininfo *li, struct utmp *ut)
+ {
+-	struct utmp old_ut;
+-	register int fd;
+-	int tty;
+-
+-	/* FIXME: (ATL) ttyslot() needs local implementation */
+-
+-#if defined(HAVE_GETTTYENT)
+-	struct ttyent *ty;
+-
+-	tty=0;
+-	setttyent();
+-	while (NULL != (ty = getttyent())) {
+-		tty++;
+-		if (!strncmp(ty->ty_name, ut->ut_line, sizeof(ut->ut_line)))
++#ifdef OPENSSH_LEGACY_ACCOUNTING
++	struct openssh_legacy_utmp record, old_ut;
++#else
++	struct utmp record, old_ut;
++#endif
++	struct flock lock;
++	struct stat st;
++	off_t pos, write_pos = -1;
++	size_t written;
++	ssize_t n;
++	int fd, ret = 0, found = 0;
++
++#ifdef OPENSSH_LEGACY_ACCOUNTING
++	openssh_legacy_utmp_from_native(&record, ut);
++#else
++	memcpy(&record, ut, sizeof(record));
++#endif
++	if ((fd = open(UTMP_FILE, O_RDWR|O_CREAT|O_CLOEXEC, 0644)) == -1) {
++		logit("%s: problem opening %s: %s", __func__,
++		    UTMP_FILE, strerror(errno));
++		return (0);
++	}
++	memset(&lock, 0, sizeof(lock));
++	lock.l_type = F_WRLCK;
++	lock.l_whence = SEEK_SET;
++	while (fcntl(fd, F_SETLKW, &lock) == -1) {
++		if (errno == EINTR)
++			continue;
++		logit("%s: problem locking %s: %s", __func__,
++		    UTMP_FILE, strerror(errno));
++		goto out;
++	}
++	if (fstat(fd, &st) == -1 || st.st_size < 0 ||
++	    st.st_size % (off_t)sizeof(old_ut) != 0) {
++		logit("%s: invalid utmp file %s", __func__, UTMP_FILE);
++		goto unlock;
++	}
++	for (pos = 0; pos < st.st_size; pos += sizeof(old_ut)) {
++		n = pread(fd, &old_ut, sizeof(old_ut), pos);
++		if (n != (ssize_t)sizeof(old_ut)) {
++			logit("%s: problem reading %s: %s", __func__,
++			    UTMP_FILE, n < 0 ? strerror(errno) : "short read");
++			goto unlock;
++		}
++#ifdef OPENSSH_LEGACY_ACCOUNTING
++		found = (old_ut.ut_pid != 0 && old_ut.ut_pid == record.ut_pid) ||
++		    (record.ut_id[0] != '\0' &&
++		    memcmp(old_ut.ut_id, record.ut_id, sizeof(record.ut_id)) == 0);
++#else
++# ifdef HAVE_PID_IN_UTMP
++		found = (old_ut.ut_pid != 0 && old_ut.ut_pid == record.ut_pid);
++# endif
++# ifdef HAVE_ID_IN_UTMP
++		found = found || (record.ut_id[0] != '\0' &&
++		    memcmp(old_ut.ut_id, record.ut_id, sizeof(record.ut_id)) == 0);
++# endif
++#endif
++		if (found) {
++			write_pos = pos;
+ 			break;
+-	}
+-	endttyent();
+-
+-	if (NULL == ty) {
+-		logit_f("tty not found");
+-		return (0);
+-	}
+-#else /* FIXME */
+-
+-	tty = ttyslot(); /* seems only to work for /dev/ttyp? style names */
+-
+-#endif /* HAVE_GETTTYENT */
+-
+-	if (tty > 0 && (fd = open(UTMP_FILE, O_RDWR|O_CREAT, 0644)) >= 0) {
+-		off_t pos, ret;
+-
+-		pos = (off_t)tty * sizeof(struct utmp);
+-		if ((ret = lseek(fd, pos, SEEK_SET)) == -1) {
+-			logit_f("lseek: %s", strerror(errno));
+-			close(fd);
+-			return (0);
+ 		}
+-		if (ret != pos) {
+-			logit("%s: Couldn't seek to tty %d slot in %s",
+-			    __func__, tty, UTMP_FILE);
+-			close(fd);
+-			return (0);
++	}
++	if (li->type == LTYPE_LOGOUT && write_pos == -1) {
++		ret = 1;
++		goto unlock;
++	}
++	if (write_pos == -1)
++		write_pos = st.st_size;
++	for (written = 0; written < sizeof(record); written += (size_t)n) {
++		n = pwrite(fd, (const char *)&record + written,
++		    sizeof(record) - written, write_pos + (off_t)written);
++		if (n == -1 && errno == EINTR)
++			continue;
++		if (n <= 0) {
++			int saved_errno = n == -1 ? errno : EIO;
++			if (found) {
++				size_t restored = 0;
++				while (restored < sizeof(old_ut)) {
++					n = pwrite(fd, (const char *)&old_ut + restored,
++					    sizeof(old_ut) - restored,
++					    write_pos + (off_t)restored);
++					if (n == -1 && errno == EINTR)
++						continue;
++					if (n <= 0)
++						break;
++					restored += (size_t)n;
++				}
++				if (restored != sizeof(old_ut))
++					logit("%s: could not restore prior %s entry",
++					    __func__, UTMP_FILE);
++			} else if (ftruncate(fd, st.st_size) == -1) {
++				logit("%s: could not restore %s after a short write: %s",
++				    __func__, UTMP_FILE, strerror(errno));
++			}
++			errno = saved_errno;
++			logit("%s: problem writing %s: %s", __func__,
++			    UTMP_FILE, strerror(errno));
++			goto unlock;
+ 		}
+-		/*
+-		 * Prevent luser from zero'ing out ut_host.
+-		 * If the new ut_line is empty but the old one is not
+-		 * and ut_line and ut_name match, preserve the old ut_line.
+-		 */
+-		if (atomicio(read, fd, &old_ut, sizeof(old_ut)) == sizeof(old_ut) &&
+-		    (ut->ut_host[0] == '\0') && (old_ut.ut_host[0] != '\0') &&
+-		    (strncmp(old_ut.ut_line, ut->ut_line, sizeof(ut->ut_line)) == 0) &&
+-		    (strncmp(old_ut.ut_name, ut->ut_name, sizeof(ut->ut_name)) == 0))
+-			memcpy(ut->ut_host, old_ut.ut_host, sizeof(ut->ut_host));
+-
+-		if ((ret = lseek(fd, pos, SEEK_SET)) == -1) {
+-			logit_f("lseek: %s", strerror(errno));
+-			close(fd);
+-			return (0);
+-		}
+-		if (ret != pos) {
+-			logit("%s: Couldn't seek to tty %d slot in %s",
+-			    __func__, tty, UTMP_FILE);
+-			close(fd);
+-			return (0);
+-		}
+-		if (atomicio(vwrite, fd, ut, sizeof(*ut)) != sizeof(*ut)) {
+-			logit("%s: error writing %s: %s", __func__,
+-			    UTMP_FILE, strerror(errno));
+-			close(fd);
+-			return (0);
+-		}
+-
+-		close(fd);
+-		return (1);
+-	} else {
+-		return (0);
+-	}
+-}
++	}
++	ret = 1;
++unlock:
++	lock.l_type = F_UNLCK;
++	(void)fcntl(fd, F_SETLK, &lock);
++out:
++	close(fd);
++	return (ret);
++}
++
+ # endif /* UTMP_USE_LIBRARY */
+ 
+ static int
+@@ -1081,21 +1166,55 @@
+ static int
+ wtmp_write(struct logininfo *li, struct utmp *ut)
+ {
++#ifdef OPENSSH_LEGACY_ACCOUNTING
++	struct openssh_legacy_utmp record;
++#endif
+ 	struct stat buf;
+-	int fd, ret = 1;
++	struct flock lock;
++	int fd, ret = 0, saved_errno;
+ 
+ 	if ((fd = open(WTMP_FILE, O_WRONLY|O_APPEND, 0)) < 0) {
++		logit("%s: problem opening %s: %s", __func__,
++		    WTMP_FILE, strerror(errno));
++		return (0);
++	}
++	memset(&lock, 0, sizeof(lock));
++	lock.l_type = F_WRLCK;
++	lock.l_whence = SEEK_SET;
++	while (fcntl(fd, F_SETLKW, &lock) == -1) {
++		if (errno == EINTR)
++			continue;
++		logit("%s: problem locking %s: %s", __func__,
++		    WTMP_FILE, strerror(errno));
++		goto out;
++	}
++	if (fstat(fd, &buf) == -1) {
++		logit("%s: problem stating %s: %s", __func__,
++		    WTMP_FILE, strerror(errno));
++		goto unlock;
++	}
++#ifdef OPENSSH_LEGACY_ACCOUNTING
++	openssh_legacy_utmp_from_native(&record, ut);
++	if (atomicio(vwrite, fd, &record, sizeof(record)) != sizeof(record)) {
++#else
++	if (atomicio(vwrite, fd, ut, sizeof(*ut)) != sizeof(*ut)) {
++#endif
++		saved_errno = errno;
++		if (ftruncate(fd, buf.st_size) == -1)
++			logit("%s: could not restore %s after a short write: %s",
++			    __func__, WTMP_FILE, strerror(errno));
++		errno = saved_errno;
+ 		logit("%s: problem writing %s: %s", __func__,
+ 		    WTMP_FILE, strerror(errno));
+-		return (0);
+-	}
+-	if (fstat(fd, &buf) == 0)
+-		if (atomicio(vwrite, fd, ut, sizeof(*ut)) != sizeof(*ut)) {
+-			ftruncate(fd, buf.st_size);
+-			logit("%s: problem writing %s: %s", __func__,
+-			    WTMP_FILE, strerror(errno));
+-			ret = 0;
+-		}
++		goto unlock;
++	}
++	ret = 1;
++unlock:
++	lock.l_type = F_UNLCK;
++	if (fcntl(fd, F_SETLK, &lock) == -1)
++		logit("%s: problem unlocking %s: %s", __func__,
++		    WTMP_FILE, strerror(errno));
++out:
+ 	close(fd);
+ 	return (ret);
+ }
+@@ -1152,91 +1271,83 @@
+  * place and not have ut_type.
+  */
+ 
+-/* return true if this wtmp entry indicates a login */
+-static int
+-wtmp_islogin(struct logininfo *li, struct utmp *ut)
+-{
+-	if (strncmp(li->username, ut->ut_name,
+-	    MIN_SIZEOF(li->username, ut->ut_name)) == 0) {
+-# ifdef HAVE_TYPE_IN_UTMP
+-		if (ut->ut_type & USER_PROCESS)
+-			return (1);
+-# else
+-		return (1);
+-# endif
+-	}
+-	return (0);
+-}
+-
+ int
+ wtmp_get_entry(struct logininfo *li)
+ {
+ 	struct stat st;
++#ifdef OPENSSH_LEGACY_ACCOUNTING
++	struct openssh_legacy_utmp ut;
++#else
+ 	struct utmp ut;
+-	int fd, found = 0;
+-
+-	/* Clear the time entries in our logininfo */
++#endif
++	int fd, is_login;
++
+ 	li->tv_sec = li->tv_usec = 0;
+-
+ 	if ((fd = open(WTMP_FILE, O_RDONLY)) < 0) {
+-		logit("%s: problem opening %s: %s", __func__,
+-		    WTMP_FILE, strerror(errno));
+-		return (0);
+-	}
+-	if (fstat(fd, &st) != 0) {
+-		logit("%s: couldn't stat %s: %s", __func__,
+-		    WTMP_FILE, strerror(errno));
++		logit("%s: problem opening %s: %s", __func__, WTMP_FILE,
++		    strerror(errno));
++		return (0);
++	}
++	if (fstat(fd, &st) != 0 || st.st_size < 0 ||
++	    st.st_size % (off_t)sizeof(ut) != 0) {
++		logit("%s: invalid wtmp file %s", __func__, WTMP_FILE);
+ 		close(fd);
+ 		return (0);
+ 	}
+-
+-	/* Seek to the start of the last struct utmp */
+-	if (lseek(fd, -(off_t)sizeof(struct utmp), SEEK_END) == -1) {
+-		/* Looks like we've got a fresh wtmp file */
++	if (lseek(fd, -(off_t)sizeof(ut), SEEK_END) == -1) {
+ 		close(fd);
+ 		return (0);
+ 	}
+-
+-	while (!found) {
++	for (;;) {
+ 		if (atomicio(read, fd, &ut, sizeof(ut)) != sizeof(ut)) {
+ 			logit("%s: read of %s failed: %s", __func__,
+ 			    WTMP_FILE, strerror(errno));
+-			close (fd);
++			close(fd);
+ 			return (0);
+ 		}
+-		if (wtmp_islogin(li, &ut) ) {
+-			found = 1;
+-			/*
+-			 * We've already checked for a time in struct
+-			 * utmp, in login_getlast()
+-			 */
++#ifdef OPENSSH_LEGACY_ACCOUNTING
++		is_login = (ut.ut_type & USER_PROCESS) != 0 &&
++		    strncmp(li->username, ut.ut_user,
++		    MIN_SIZEOF(li->username, ut.ut_user)) == 0;
++#else
++		is_login = strncmp(li->username, ut.ut_name,
++		    MIN_SIZEOF(li->username, ut.ut_name)) == 0;
++# ifdef HAVE_TYPE_IN_UTMP
++		is_login = is_login && (ut.ut_type & USER_PROCESS) != 0;
++# endif
++#endif
++		if (is_login) {
++#ifdef OPENSSH_LEGACY_ACCOUNTING
++			li->tv_sec = ut.ut_tv.tv_sec;
++			li->tv_usec = ut.ut_tv.tv_usec;
++#else
+ # ifdef HAVE_TIME_IN_UTMP
+ 			li->tv_sec = ut.ut_time;
+-# else
+-#  if HAVE_TV_IN_UTMP
++# elif HAVE_TV_IN_UTMP
+ 			li->tv_sec = ut.ut_tv.tv_sec;
+-#  endif
+-# endif
++# endif
++#endif
+ 			line_fullname(li->line, ut.ut_line,
+ 			    MIN_SIZEOF(li->line, ut.ut_line));
++#ifdef OPENSSH_LEGACY_ACCOUNTING
++			strlcpy(li->hostname, ut.ut_host,
++			    MIN_SIZEOF(li->hostname, ut.ut_host));
++#else
+ # ifdef HAVE_HOST_IN_UTMP
+ 			strlcpy(li->hostname, ut.ut_host,
+ 			    MIN_SIZEOF(li->hostname, ut.ut_host));
+ # endif
+-			continue;
++#endif
++			close(fd);
++			return (1);
+ 		}
+-		/* Seek back 2 x struct utmp */
+-		if (lseek(fd, -(off_t)(2 * sizeof(struct utmp)), SEEK_CUR) == -1) {
+-			/* We've found the start of the file, so quit */
++		if (lseek(fd, -(off_t)(2 * sizeof(ut)), SEEK_CUR) == -1) {
+ 			close(fd);
+ 			return (0);
+ 		}
+ 	}
+-
+-	/* We found an entry. Tidy up and return */
+-	close(fd);
+-	return (1);
+-}
++}
++
+ # endif /* USE_WTMP */
+ 
+ 
+--- a/servconf.c
++++ b/servconf.c
+@@ -1514,6 +1514,18 @@
+ 		intptr = &options->print_lastlog;
+ 		goto parse_flag;
+ #endif
++	case sUtmp:
++		intptr = &options->utmp;
++		goto parse_flag;
++
++	case sWtmp:
++		intptr = &options->wtmp;
++		goto parse_flag;
++
++	case sRecordLastLog:
++		intptr = &options->record_lastlog;
++		goto parse_flag;
++
+ 
+ 	case sX11Forwarding:
+ 		intptr = &options->x11_forwarding;
+@@ -4352,6 +4364,9 @@
+ 	dump_cfg_fmtint(sKbdInteractiveAuthentication,
+ 	    o->kbd_interactive_authentication);
+ 	dump_cfg_fmtint(sPrintMotd, o->print_motd);
++	dump_cfg_fmtint(sUtmp, o->utmp);
++	dump_cfg_fmtint(sWtmp, o->wtmp);
++	dump_cfg_fmtint(sRecordLastLog, o->record_lastlog);
+ #ifndef DISABLE_LASTLOG
+ 	dump_cfg_fmtint(sPrintLastLog, o->print_lastlog);
+ #endif
+--- a/loginrec.h
++++ b/loginrec.h
+@@ -79,6 +79,9 @@
+ 	 */
+ 	unsigned int tv_sec;
+ 	unsigned int tv_usec;
++	int record_utmp;
++	int record_wtmp;
++	int record_lastlog;
+ 	union login_netinfo hostaddr;       /* caller's host address(es) */
+ #ifdef USE_WTMPDB
+ 	int64_t wtmpdb_id;                  /* ID for wtmpdb_logout */
+--- a/servconf.h
++++ b/servconf.h
+@@ -166,6 +166,9 @@
+ 
+ #define SSHD_CONFIG_ENTRIES_MAIN \
+ SSHCONF_INT(address_family, AddressFamily, SSHCFG_GLOBAL, multistate_addressfamily, AF_UNSPEC, SSHCFG_COPY_NONE) \
++SSHCONF_INTFLAG(utmp, Utmp, SSHCFG_GLOBAL, 0, SSHCFG_COPY_NONE) \
++SSHCONF_INTFLAG(wtmp, Wtmp, SSHCFG_GLOBAL, 0, SSHCFG_COPY_NONE) \
++SSHCONF_INTFLAG(record_lastlog, RecordLastLog, SSHCFG_GLOBAL, 0, SSHCFG_COPY_NONE) \
+ SSHCONF_STRING(routing_domain, RDomain, SSHCFG_ALL, SSHCFG_COPY_MATCH) \
+ SSHCONF_STRARRAY(host_cert_files, num_host_cert_files, HostCertificate, SSHCFG_GLOBAL, SSHCFG_COPY_NONE) \
+ SSHCONF_STRING(host_key_agent, HostKeyAgent, SSHCFG_GLOBAL, SSHCFG_COPY_NONE) \
+--- a/sshlogin.c
++++ b/sshlogin.c
+@@ -143,6 +143,9 @@
+ 
+ 	li = login_alloc_entry(pid, user, host, tty);
+ 	login_set_addr(li, addr, addrlen);
++	li->record_utmp = options.utmp && tty != NULL && *tty != '\0';
++	li->record_wtmp = options.wtmp;
++	li->record_lastlog = options.record_lastlog;
+ 	login_login(li);
+ 	login_free_entry(li);
+ }
+@@ -156,6 +159,9 @@
+ 
+ 	li = login_alloc_entry(pid, user, host, ttyname);
+ 	login_set_addr(li, addr, addrlen);
++	li->record_utmp = options.utmp && ttyname != NULL && *ttyname != '\0';
++	li->record_wtmp = options.wtmp;
++	li->record_lastlog = options.record_lastlog;
+ 	login_utmp_only(li);
+ 	login_free_entry(li);
+ }
+@@ -168,6 +174,9 @@
+ 	struct logininfo *li;
+ 
+ 	li = login_alloc_entry(pid, user, NULL, tty);
++	li->record_utmp = options.utmp && tty != NULL && *tty != '\0';
++	li->record_wtmp = options.wtmp;
++	li->record_lastlog = options.record_lastlog;
+ 	login_logout(li);
+ 	login_free_entry(li);
+ }
