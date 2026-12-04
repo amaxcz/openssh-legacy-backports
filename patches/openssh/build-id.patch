@@ -1,0 +1,48 @@
+Description: Report the Debian package build version from local -V commands without changing the SSH wire identification string.
+Origin: other
+Forwarded: not-needed
+Author: Aleksey Maximov
+Last-Update: 2026-12-04
+
+--- a/ssh.c
++++ b/ssh.c
+@@ -891,7 +891,7 @@
+ 			break;
+ 		case 'V':
+ 			fprintf(stderr, "%s, %s\n",
+-			    SSH_RELEASE, SSH_OPENSSL_VERSION);
++			    SSH_BUILD_VERSION, SSH_OPENSSL_VERSION);
+ 			exit(0);
+ 			break;
+ 		case 'w':
+--- a/sshd.c
++++ b/sshd.c
+@@ -1469,7 +1469,7 @@
+ 			break;
+ 		case 'V':
+ 			fprintf(stderr, "%s, %s\n",
+-			    SSH_RELEASE, SSH_OPENSSL_VERSION);
++			    SSH_BUILD_VERSION, SSH_OPENSSL_VERSION);
+ 			exit(0);
+ 		default:
+ 			usage();
+--- a/sshd-session.c
++++ b/sshd-session.c
+@@ -915,7 +915,7 @@
+ 			break;
+ 		case 'V':
+ 			fprintf(stderr, "%s, %s\n",
+-			    SSH_RELEASE, SSH_OPENSSL_VERSION);
++			    SSH_BUILD_VERSION, SSH_OPENSSL_VERSION);
+ 			exit(0);
+ 		default:
+ 			usage();
+--- a/sshd-auth.c
++++ b/sshd-auth.c
+@@ -554,5 +554,5 @@
+ 		case 'V':
+ 			fprintf(stderr, "%s, %s\n",
+-			    SSH_VERSION, SSH_OPENSSL_VERSION);
++			    SSH_BUILD_VERSION, SSH_OPENSSL_VERSION);
+ 			exit(0);
+ 		default:

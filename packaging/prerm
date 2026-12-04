@@ -1,0 +1,12 @@
+#!/bin/sh
+set -e
+case "$1" in
+  remove|remove-in-favour|deconfigure|deconfigure-in-favour)
+    if [ -x /etc/init.d/ssh ] && command -v invoke-rc.d >/dev/null 2>&1; then
+      invoke-rc.d ssh stop || true
+    fi
+    ;;
+  upgrade|failed-upgrade) ;;
+  *) echo "prerm called with unknown argument '$1'" >&2; exit 1 ;;
+esac
+exit 0
