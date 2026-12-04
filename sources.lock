@@ -1,0 +1,34 @@
+# Pinned source versions and verification metadata.
+# Updated via `python3 scripts/resolve_sources.py --write`; regular builds strictly verify against this lockfile.
+
+[container]
+image = "ubuntu:26.04"
+suite = "resolute"
+
+[ubuntu_sources.musl]
+package = "musl"
+version = "1.2.5-3build1"
+pocket = "resolute"
+
+[ubuntu_sources.zlib]
+package = "zlib"
+version = "1:1.3.dfsg+really1.3.1-1ubuntu3.2"
+pocket = "resolute"
+
+[ubuntu_sources.openssl]
+package = "openssl"
+version = "3.5.5-1ubuntu3.8"
+pocket = "resolute"
+
+[upstream_openssh]
+version = "10.6p2"
+url = "https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-10.6p2.tar.gz"
+signature_url = "https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable/openssh-10.6p2.tar.gz.asc"
+release_key_url = "https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/RELEASE_KEY.asc"
+sha256_base64 = "muRIcgkM8vBrPPn/FH5/FvMJZxNAdj7S+ZJIOYrinVs="
+release_key_fingerprint = "7168B983815A5EEF59A4ADFD2A3F414E736060BA"
+
+[fortify_headers]
+version = "3.0.3"
+url = "https://github.com/jvoisin/fortify-headers/archive/refs/tags/3.0.3.tar.gz"
+sha256 = "1bdbae56fc00bf137c80aeb9043f999d76423accb2a813f80bc2c5ead041df72"

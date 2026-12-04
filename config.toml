@@ -1,0 +1,45 @@
+# Package metadata, static build profile, and APT settings for openssh-legacy-static.
+[package]
+name = "openssh-legacy-static"
+maintainer = "amaxcz <amaxcz@users.noreply.github.com>"
+version_suffix = "amaxcz"
+append_timestamp = true
+section = "net"
+priority = "optional"
+architecture = "amd64"
+xz_preset = 6
+replaces = ["openssh-client", "openssh-server", "openssh-sftp-server"]
+provides = ["ssh", "openssh-client", "openssh-server", "openssh-sftp-server"]
+
+[package.files]
+"usr/bin/ssh" = "ssh"
+"usr/bin/scp" = "scp"
+"usr/bin/sftp" = "sftp"
+"usr/bin/ssh-add" = "ssh-add"
+"usr/bin/ssh-agent" = "ssh-agent"
+"usr/bin/ssh-keygen" = "ssh-keygen"
+"usr/bin/ssh-keyscan" = "ssh-keyscan"
+"usr/lib/openssh/ssh-keysign" = "ssh-keysign"
+"usr/lib/openssh/sftp-server" = "sftp-server"
+"usr/lib/openssh/sshd-session" = "sshd-session"
+"usr/lib/openssh/sshd-auth" = "sshd-auth"
+"usr/lib/openssh/ssh-pkcs11-helper" = "ssh-pkcs11-helper"
+"usr/lib/openssh/ssh-sk-helper" = "ssh-sk-helper"
+"usr/sbin/sshd" = "sshd"
+
+[build]
+cpu_flags = "-O2 -march=x86-64 -mtune=generic -fstack-protector-strong -fstack-clash-protection -ftrivial-auto-var-init=zero"
+
+[apt]
+suite = "legacy"
+component = "main"
+architectures = ["amd64"]
+origin = "openssh-legacy-backports"
+label = "OpenSSH Legacy Backports"
+description = "Upstream OpenSSH statically linked with musl, OpenSSL, and zlib for legacy Debian and Ubuntu."
+base_url = "http://openssh-legacy-backports.dont-stop-me-now.com"
+homepage = "https://github.com/amaxcz/openssh-legacy-backports"
+portal_url = "https://dont-stop-me-now.com/"
+author = "Aleksey Maximov"
+author_url = "https://github.com/amaxcz"
+keep_versions = 1

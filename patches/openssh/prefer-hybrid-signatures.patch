@@ -1,0 +1,33 @@
+Description: Prefer ML-DSA-44/Ed25519 signatures, then ECDSA P-384
+ Preserve the upstream final preference order for plain keys and certificates.
+ The local legacy fallback suffix is applied independently.
+Origin: upstream, https://github.com/openssh/openssh-portable/commit/0b47a8f6137c5ac87f1c5b1df18870571770394c
+ https://github.com/openssh/openssh-portable/commit/310181f85313f5c12ce7feb506fba3bd6d4880ee
+Forwarded: not-needed
+Last-Update: 2026-12-10
+
+--- a/myproposal.h
++++ b/myproposal.h
+@@ -43,5 +43,6 @@
+ #define	KEX_DEFAULT_PK_ALG	\
++	"ssh-mldsa44-ed25519-cert," \
++	"ecdsa-sha2-nistp384-cert-v01@openssh.com," \
+ 	"ssh-ed25519-cert-v01@openssh.com," \
+ 	"ecdsa-sha2-nistp256-cert-v01@openssh.com," \
+-	"ecdsa-sha2-nistp384-cert-v01@openssh.com," \
+ 	"ecdsa-sha2-nistp521-cert-v01@openssh.com," \
+@@ -52,6 +53,6 @@
+ 	"rsa-sha2-256-cert-v01@openssh.com," \
+-	"ssh-mldsa44-ed25519-cert," \
++	"ssh-mldsa44-ed25519," \
++	"ecdsa-sha2-nistp384," \
+ 	"ssh-ed25519," \
+ 	"ecdsa-sha2-nistp256," \
+-	"ecdsa-sha2-nistp384," \
+ 	"ecdsa-sha2-nistp521," \
+@@ -61,4 +62,3 @@
+ 	"rsa-sha2-512," \
+-	"rsa-sha2-256," \
+-	"ssh-mldsa44-ed25519"
++	"rsa-sha2-256"
+ 
