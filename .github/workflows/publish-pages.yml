@@ -1,0 +1,60 @@
+name: Refresh APT Pages
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish-pages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch current APT package pool
+        run: |
+          mkdir -p old_pages
+          git fetch origin gh-pages --depth=1
+          git archive FETCH_HEAD | tar -x -C old_pages
+          cp old_pages/CNAME .pages-cname
+
+      - name: Sign and generate the updated APT page
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          : "${GPG_PRIVATE_KEY:?GPG_PRIVATE_KEY secret is required}"
+          printf '%s\n' "$GPG_PRIVATE_KEY" | gpg --batch --import
+          key_id=$(gpg --list-secret-keys --with-colons | awk -F: '/^sec:/ {print $5; exit}')
+          python3 apt_repo.py \
+            --config config.toml \
+            --input-dir old_pages/pool \
+            --output-dir gh_pages_out \
+            --gpg-key-id "$key_id" \
+            --gpg-passphrase-env GPG_PASSPHRASE
+          cp .pages-cname gh_pages_out/CNAME
+
+      - name: Publish the refreshed page with clean history
+        run: |
+          cd gh_pages_out
+          git init -b gh-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Refresh APT repository page"
+          git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+          git push --force origin gh-pages
+
+      - name: Verify published page and robots policy
+        run: |
+          base_url=$(python3 -c 'import tomllib; print(tomllib.load(open("config.toml", "rb"))["apt"]["base_url"].replace("http://", "https://").rstrip("/"))')
+          for attempt in 1 2 3 4 5 6; do
+            if curl -fsS "$base_url/" | grep -q 'DSA key migration guide' && \
+               curl -fsS "$base_url/robots.txt" | grep -q 'Content-Signal: ai-train=yes, search=yes, ai-input=yes'; then
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "Published page or robots policy did not become available at $base_url" >&2
+          exit 1

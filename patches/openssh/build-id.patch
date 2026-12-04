@@ -1,0 +1,58 @@
+Description: Report the Debian package build version from local -V commands without changing the SSH wire identification string.
+Origin: other
+Forwarded: not-needed
+Author: Aleksey Maximov
+Last-Update: 2026-12-29
+
+diff --git a/ssh.c b/ssh.c
+index e391e1f..90a8c01 100644
+--- a/ssh.c
++++ b/ssh.c
+@@ -935,7 +935,7 @@ main(int ac, char **av)
+ 			break;
+ 		case 'V':
+ 			fprintf(stderr, "%s, %s\n",
+-			    SSH_RELEASE, SSH_OPENSSL_VERSION);
++			    SSH_BUILD_VERSION, SSH_OPENSSL_VERSION);
+ 			exit(0);
+ 			break;
+ 		case 'w':
+diff --git a/sshd-auth.c b/sshd-auth.c
+index a229590..7198054 100644
+--- a/sshd-auth.c
++++ b/sshd-auth.c
+@@ -560,7 +560,7 @@ main(int ac, char **av)
+ 			break;
+ 		case 'V':
+ 			fprintf(stderr, "%s, %s\n",
+-			    SSH_VERSION, SSH_OPENSSL_VERSION);
++			    SSH_BUILD_VERSION, SSH_OPENSSL_VERSION);
+ 			exit(0);
+ 		default:
+ 			usage();
+diff --git a/sshd-session.c b/sshd-session.c
+index 8b0a833..1de89d8 100644
+--- a/sshd-session.c
++++ b/sshd-session.c
+@@ -941,7 +941,7 @@ main(int ac, char **av)
+ 			break;
+ 		case 'V':
+ 			fprintf(stderr, "%s, %s\n",
+-			    SSH_RELEASE, SSH_OPENSSL_VERSION);
++			    SSH_BUILD_VERSION, SSH_OPENSSL_VERSION);
+ 			exit(0);
+ 		default:
+ 			usage();
+diff --git a/sshd.c b/sshd.c
+index e1520c9..3de15dd 100644
+--- a/sshd.c
++++ b/sshd.c
+@@ -1515,7 +1515,7 @@ main(int ac, char **av)
+ 			break;
+ 		case 'V':
+ 			fprintf(stderr, "%s, %s\n",
+-			    SSH_RELEASE, SSH_OPENSSL_VERSION);
++			    SSH_BUILD_VERSION, SSH_OPENSSL_VERSION);
+ 			exit(0);
+ 		default:
+ 			usage();

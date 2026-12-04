@@ -1,0 +1,49 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          ssh
+# Required-Start:    $remote_fs $syslog $network
+# Required-Stop:     $remote_fs $syslog $network
+# Default-Start:     2 3 4 5
+# Default-Stop:      0 1 6
+# Short-Description: OpenBSD Secure Shell server
+### END INIT INFO
+set -e
+
+PATH=/sbin:/usr/sbin:/bin:/usr/bin
+DAEMON=/usr/sbin/sshd
+PIDFILE=/run/sshd.pid
+[ -r /etc/default/ssh ] && . /etc/default/ssh
+SSHD_OPTS=${SSHD_OPTS:-}
+set -f
+
+check_config() {
+    "$DAEMON" -t $SSHD_OPTS
+}
+
+start_sshd() {
+    mkdir -p /run/sshd
+    chmod 0755 /run/sshd
+    start-stop-daemon --start --oknodo --quiet --pidfile "$PIDFILE" --name sshd --startas "$DAEMON" -- -o "PidFile=$PIDFILE" $SSHD_OPTS
+}
+
+stop_sshd() {
+    start-stop-daemon --stop --oknodo --quiet --retry 5 --pidfile "$PIDFILE" --name sshd
+    rm -f "$PIDFILE"
+}
+
+case "${1:-}" in
+  start) check_config; start_sshd ;;
+  stop) stop_sshd ;;
+  restart|force-reload) check_config; stop_sshd; start_sshd ;;
+  reload)
+    if start-stop-daemon --status --quiet --pidfile "$PIDFILE" --name sshd; then
+      check_config
+      start-stop-daemon --stop --signal HUP --quiet --pidfile "$PIDFILE" --name sshd
+    fi
+    ;;
+  status)
+    start-stop-daemon --status --pidfile "$PIDFILE" --name sshd
+    ;;
+  *) echo "Usage: $0 {start|stop|restart|reload|force-reload|status}" >&2; exit 2 ;;
+esac
+exit 0
