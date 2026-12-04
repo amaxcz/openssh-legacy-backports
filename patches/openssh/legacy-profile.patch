@@ -1,0 +1,25 @@
+Description: In builds without PAM, log and ignore UsePAM and PAMServiceName when parsing existing configurations; PAM remains inactive.
+Origin: other
+Forwarded: not-needed
+Author: Aleksey Maximov
+Last-Update: 2026-12-04
+
+--- a/servconf.c
++++ b/servconf.c
+@@ -2634,6 +2634,16 @@
+ 	case sDeprecated:
+ 	case sIgnore:
+ 	case sUnsupported:
++#ifndef USE_PAM
++		/* Preserve the disabled PAM fields and report ignored settings. */
++		if (opcode == sUnsupported &&
++		    (strcasecmp(keyword, "UsePAM") == 0 ||
++		    strcasecmp(keyword, "PAMServiceName") == 0)) {
++			do_log2(SYSLOG_LEVEL_INFO, "%s line %d: Ignored option %s",
++			    filename, linenum, keyword);
++			opcode = sIgnore;
++		}
++#endif
+ 		do_log2(opcode == sIgnore ?
+ 		    SYSLOG_LEVEL_DEBUG2 : SYSLOG_LEVEL_INFO,
+ 		    "%s line %d: %s option %s", filename, linenum,

@@ -1,0 +1,1089 @@
+Description: Restore DSA key parsing, signing and verification in OpenSSH 10.6p2 so existing DSA host identities remain usable.
+Origin: upstream DSA implementation from OpenSSH portable; ssh-dss.c retains its OpenBSD revision and original copyright. The 10.6p2 integration is local.
+Forwarded: not-needed
+Author: Aleksey Maximov
+Last-Update: 2026-12-04
+
+diff --git a/Makefile.in b/Makefile.in
+index ffc13e0..3d8f87b 100644
+--- a/Makefile.in
++++ b/Makefile.in
+@@ -96,7 +96,7 @@ LIBSSH_OBJS=${LIBOPENSSH_OBJS} \
+ 	log.o match.o moduli.o nchan.o packet.o \
+ 	readpass.o ttymodes.o xmalloc.o addr.o addrmatch.o \
+ 	atomicio.o dispatch.o mac.o misc.o utf8.o \
+-	monitor_fdpass.o rijndael.o ssh-ecdsa.o ssh-ecdsa-sk.o \
++	monitor_fdpass.o rijndael.o ssh-dss.o ssh-ecdsa.o ssh-ecdsa-sk.o \
+ 	ssh-ed25519-sk.o ssh-rsa.o dh.o \
+ 	msg.o dns.o entropy.o gss-genr.o umac.o umac128.o \
+ 	smult_curve25519_ref.o \
+diff --git a/authfd.c b/authfd.c
+index aef809f..437bd09 100644
+--- a/authfd.c
++++ b/authfd.c
+@@ -601,6 +601,8 @@ ssh_add_identity_constrained(int sock, struct sshkey *key,
+ #ifdef WITH_OPENSSL
+ 	case KEY_RSA:
+ 	case KEY_RSA_CERT:
++	case KEY_DSA:
++	case KEY_DSA_CERT:
+ 	case KEY_ECDSA:
+ 	case KEY_ECDSA_CERT:
+ 	case KEY_ECDSA_SK:
+diff --git a/authfile.c b/authfile.c
+index be24105..facb263 100644
+--- a/authfile.c
++++ b/authfile.c
+@@ -324,6 +324,7 @@ sshkey_load_private_cert(int type, const char *filename, const char *passphrase,
+ 	switch (type) {
+ #ifdef WITH_OPENSSL
+ 	case KEY_RSA:
++	case KEY_DSA:
+ 	case KEY_ECDSA:
+ #endif /* WITH_OPENSSL */
+ 	case KEY_ED25519:
+diff --git a/dns.c b/dns.c
+index 0731254..744f107 100644
+--- a/dns.c
++++ b/dns.c
+@@ -87,6 +87,9 @@ dns_read_key(uint8_t *algorithm, uint8_t *digest_type,
+ 	case KEY_RSA:
+ 		*algorithm = SSHFP_KEY_RSA;
+ 		break;
++	case KEY_DSA:
++		*algorithm = SSHFP_KEY_DSA;
++		break;
+ 	case KEY_ECDSA:
+ 		*algorithm = SSHFP_KEY_ECDSA;
+ 		break;
+diff --git a/myproposal.h b/myproposal.h
+index 31d036e..fea3393 100644
+--- a/myproposal.h
++++ b/myproposal.h
+@@ -62,6 +62,12 @@
+ 	"rsa-sha2-256," \
+ 	"ssh-mldsa44-ed25519"
+ 
++#ifdef WITH_DSA
++#define KEX_DEFAULT_HOSTKEY_ALG KEX_DEFAULT_PK_ALG ",ssh-dss"
++#else
++#define KEX_DEFAULT_HOSTKEY_ALG KEX_DEFAULT_PK_ALG
++#endif
++
+ #define	KEX_SERVER_ENCRYPT \
+ 	"chacha20-poly1305@openssh.com," \
+ 	"aes128-gcm@openssh.com,aes256-gcm@openssh.com," \
+diff --git a/openbsd-compat/openssl-compat.h b/openbsd-compat/openssl-compat.h
+index 0dc0794..8770c73 100644
+--- a/openbsd-compat/openssl-compat.h
++++ b/openbsd-compat/openssl-compat.h
+@@ -43,6 +43,9 @@ int ssh_libcrypto_init(void);
+ #ifndef OPENSSL_RSA_MAX_MODULUS_BITS
+ # define OPENSSL_RSA_MAX_MODULUS_BITS	16384
+ #endif
++#ifndef OPENSSL_DSA_MAX_MODULUS_BITS
++# define OPENSSL_DSA_MAX_MODULUS_BITS	10000
++#endif
+ 
+ #ifdef LIBRESSL_VERSION_NUMBER
+ # if LIBRESSL_VERSION_NUMBER < 0x3010000fL
+diff --git a/pathnames.h b/pathnames.h
+index 8713153..aca2743 100644
+--- a/pathnames.h
++++ b/pathnames.h
+@@ -36,6 +36,7 @@
+  */
+ #define _PATH_SERVER_CONFIG_FILE	SSHDIR "/sshd_config"
+ #define _PATH_HOST_CONFIG_FILE		SSHDIR "/ssh_config"
++#define _PATH_HOST_DSA_KEY_FILE		SSHDIR "/ssh_host_dsa_key"
+ #define _PATH_HOST_ECDSA_KEY_FILE	SSHDIR "/ssh_host_ecdsa_key"
+ #define _PATH_HOST_RSA_KEY_FILE		SSHDIR "/ssh_host_rsa_key"
+ #define _PATH_HOST_ED25519_KEY_FILE	SSHDIR "/ssh_host_ed25519_key"
+@@ -89,6 +90,7 @@
+  * Name of the default file containing client-side authentication key. This
+  * file should only be readable by the user him/herself.
+  */
++#define _PATH_SSH_CLIENT_ID_DSA		_PATH_SSH_USER_DIR "/id_dsa"
+ #define _PATH_SSH_CLIENT_ID_ECDSA	_PATH_SSH_USER_DIR "/id_ecdsa"
+ #define _PATH_SSH_CLIENT_ID_RSA		_PATH_SSH_USER_DIR "/id_rsa"
+ #define _PATH_SSH_CLIENT_ID_ED25519	_PATH_SSH_USER_DIR "/id_ed25519"
+diff --git a/readconf.c b/readconf.c
+index 9b557de..43fdd4c 100644
+--- a/readconf.c
++++ b/readconf.c
+@@ -335,7 +335,7 @@ kex_default_pk_alg(void)
+ 		char *all_key;
+ 
+ 		all_key = sshkey_alg_list(0, 0, 1, ',');
+-		pkalgs = match_filter_allowlist(KEX_DEFAULT_PK_ALG, all_key);
++		pkalgs = match_filter_allowlist(KEX_DEFAULT_HOSTKEY_ALG, all_key);
+ 		free(all_key);
+ 	}
+ 	return pkalgs;
+@@ -2938,6 +2938,9 @@ fill_default_options(Options * options)
+ 		    _PATH_SSH_CLIENT_ID_ED25519_SK, 0);
+ 		add_identity_file(options, "~/",
+ 		    _PATH_SSH_CLIENT_ID_MLDSA44_ED25519, 0);
++#ifdef WITH_DSA
++		add_identity_file(options, "~/", _PATH_SSH_CLIENT_ID_DSA, 0);
++#endif
+ 	}
+ 	if (options->escape_char == -1)
+ 		options->escape_char = '~';
+diff --git a/servconf.c b/servconf.c
+index 220d048..24c9dfd 100644
+--- a/servconf.c
++++ b/servconf.c
+@@ -206,7 +206,7 @@ static void
+ assemble_algorithms(ServerOptions *o)
+ {
+ 	char *all_cipher, *all_mac, *all_kex, *all_key, *all_sig;
+-	char *def_cipher, *def_mac, *def_kex, *def_key, *def_sig;
++	char *def_cipher, *def_mac, *def_kex, *def_key, *def_sig, *def_hostkey;
+ 	int r;
+ 
+ 	all_cipher = cipher_alg_list(',', 0);
+@@ -219,6 +219,7 @@ assemble_algorithms(ServerOptions *o)
+ 	def_mac = match_filter_allowlist(KEX_SERVER_MAC, all_mac);
+ 	def_kex = match_filter_allowlist(KEX_SERVER_KEX, all_kex);
+ 	def_key = match_filter_allowlist(KEX_DEFAULT_PK_ALG, all_key);
++	def_hostkey = match_filter_allowlist(KEX_DEFAULT_HOSTKEY_ALG, all_key);
+ 	def_sig = match_filter_allowlist(SSH_ALLOWED_CA_SIGALGS, all_sig);
+ #define ASSEMBLE(what, defaults, all) \
+ 	do { \
+@@ -228,7 +229,7 @@ assemble_algorithms(ServerOptions *o)
+ 	ASSEMBLE(ciphers, def_cipher, all_cipher);
+ 	ASSEMBLE(macs, def_mac, all_mac);
+ 	ASSEMBLE(kex_algorithms, def_kex, all_kex);
+-	ASSEMBLE(hostkeyalgorithms, def_key, all_key);
++	ASSEMBLE(hostkeyalgorithms, def_hostkey, all_key);
+ 	ASSEMBLE(hostbased_accepted_algos, def_key, all_key);
+ 	ASSEMBLE(pubkey_accepted_algos, def_key, all_key);
+ 	ASSEMBLE(ca_sign_algorithms, def_sig, all_sig);
+@@ -242,6 +243,7 @@ assemble_algorithms(ServerOptions *o)
+ 	free(def_mac);
+ 	free(def_kex);
+ 	free(def_key);
++	free(def_hostkey);
+ 	free(def_sig);
+ }
+ 
+@@ -334,6 +336,10 @@ fill_default_server_options(ServerOptions *options)
+ 		    _PATH_HOST_ED25519_KEY_FILE, 0);
+ 		servconf_add_hostkey("[default]", 0, options,
+ 		    _PATH_HOST_MLDSA44_ED25519_KEY_FILE, 0);
++#ifdef WITH_DSA
++		servconf_add_hostkey("[default]", 0, options,
++		    _PATH_HOST_DSA_KEY_FILE, 0);
++#endif
+ 	}
+ 	/* No certificates by default */
+ 	if (options->num_ports == 0)
+diff --git a/ssh-add.c b/ssh-add.c
+index 515272a..467fab3 100644
+--- a/ssh-add.c
++++ b/ssh-add.c
+@@ -86,6 +86,9 @@ static char *default_files[] = {
+ 	_PATH_SSH_CLIENT_ID_ED25519,
+ 	_PATH_SSH_CLIENT_ID_ED25519_SK,
+ 	_PATH_SSH_CLIENT_ID_MLDSA44_ED25519,
++#ifdef WITH_DSA
++	_PATH_SSH_CLIENT_ID_DSA,
++#endif
+ 	NULL
+ };
+ 
+diff --git a/ssh-dss.c b/ssh-dss.c
+new file mode 100644
+index 0000000..aea6613
+--- /dev/null
++++ b/ssh-dss.c
+@@ -0,0 +1,457 @@
++/* $OpenBSD: ssh-dss.c,v 1.50 2024/01/11 01:45:36 djm Exp $ */
++/*
++ * Copyright (c) 2000 Markus Friedl.  All rights reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
++ * IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES
++ * OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
++ * IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT, INDIRECT,
++ * INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT
++ * NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
++ * DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
++ * THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
++ * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
++ * THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#include "includes.h"
++
++#if defined(WITH_OPENSSL) && defined(WITH_DSA)
++
++#include <sys/types.h>
++
++#include <openssl/bn.h>
++#include <openssl/dsa.h>
++#include <openssl/evp.h>
++
++#include <stdarg.h>
++#include <string.h>
++
++#include "sshbuf.h"
++#include "ssherr.h"
++#include "digest.h"
++#define SSHKEY_INTERNAL
++#include "sshkey.h"
++
++#include "openbsd-compat/openssl-compat.h"
++
++#define INTBLOB_LEN	20
++#define SIGBLOB_LEN	(2*INTBLOB_LEN)
++
++static u_int
++ssh_dss_size(const struct sshkey *key)
++{
++	const BIGNUM *dsa_p;
++
++	if (key->dsa == NULL)
++		return 0;
++	DSA_get0_pqg(key->dsa, &dsa_p, NULL, NULL);
++	return BN_num_bits(dsa_p);
++}
++
++static int
++ssh_dss_alloc(struct sshkey *k)
++{
++	if ((k->dsa = DSA_new()) == NULL)
++		return SSH_ERR_ALLOC_FAIL;
++	return 0;
++}
++
++static void
++ssh_dss_cleanup(struct sshkey *k)
++{
++	DSA_free(k->dsa);
++	k->dsa = NULL;
++}
++
++static int
++ssh_dss_equal(const struct sshkey *a, const struct sshkey *b)
++{
++	const BIGNUM *dsa_p_a, *dsa_q_a, *dsa_g_a, *dsa_pub_key_a;
++	const BIGNUM *dsa_p_b, *dsa_q_b, *dsa_g_b, *dsa_pub_key_b;
++
++	if (a->dsa == NULL || b->dsa == NULL)
++		return 0;
++	DSA_get0_pqg(a->dsa, &dsa_p_a, &dsa_q_a, &dsa_g_a);
++	DSA_get0_pqg(b->dsa, &dsa_p_b, &dsa_q_b, &dsa_g_b);
++	DSA_get0_key(a->dsa, &dsa_pub_key_a, NULL);
++	DSA_get0_key(b->dsa, &dsa_pub_key_b, NULL);
++	if (dsa_p_a == NULL || dsa_p_b == NULL ||
++	    dsa_q_a == NULL || dsa_q_b == NULL ||
++	    dsa_g_a == NULL || dsa_g_b == NULL ||
++	    dsa_pub_key_a == NULL || dsa_pub_key_b == NULL)
++		return 0;
++	if (BN_cmp(dsa_p_a, dsa_p_b) != 0)
++		return 0;
++	if (BN_cmp(dsa_q_a, dsa_q_b) != 0)
++		return 0;
++	if (BN_cmp(dsa_g_a, dsa_g_b) != 0)
++		return 0;
++	if (BN_cmp(dsa_pub_key_a, dsa_pub_key_b) != 0)
++		return 0;
++	return 1;
++}
++
++static int
++ssh_dss_serialize_public(const struct sshkey *key, struct sshbuf *b,
++    enum sshkey_serialize_rep opts)
++{
++	int r;
++	const BIGNUM *dsa_p, *dsa_q, *dsa_g, *dsa_pub_key;
++
++	if (key->dsa == NULL)
++		return SSH_ERR_INVALID_ARGUMENT;
++	DSA_get0_pqg(key->dsa, &dsa_p, &dsa_q, &dsa_g);
++	DSA_get0_key(key->dsa, &dsa_pub_key, NULL);
++	if (dsa_p == NULL || dsa_q == NULL ||
++	    dsa_g == NULL || dsa_pub_key == NULL)
++		return SSH_ERR_INTERNAL_ERROR;
++	if ((r = sshbuf_put_bignum2(b, dsa_p)) != 0 ||
++	    (r = sshbuf_put_bignum2(b, dsa_q)) != 0 ||
++	    (r = sshbuf_put_bignum2(b, dsa_g)) != 0 ||
++	    (r = sshbuf_put_bignum2(b, dsa_pub_key)) != 0)
++		return r;
++
++	return 0;
++}
++
++static int
++ssh_dss_serialize_private(const struct sshkey *key, struct sshbuf *b,
++    enum sshkey_serialize_rep opts)
++{
++	int r;
++	const BIGNUM *dsa_priv_key;
++
++	DSA_get0_key(key->dsa, NULL, &dsa_priv_key);
++	if (!sshkey_is_cert(key)) {
++		if ((r = ssh_dss_serialize_public(key, b, opts)) != 0)
++			return r;
++	}
++	if ((r = sshbuf_put_bignum2(b, dsa_priv_key)) != 0)
++		return r;
++
++	return 0;
++}
++
++static int
++ssh_dss_generate(struct sshkey *k, int bits)
++{
++	DSA *private;
++
++	if (bits != 1024)
++		return SSH_ERR_KEY_LENGTH;
++	if ((private = DSA_new()) == NULL)
++		return SSH_ERR_ALLOC_FAIL;
++	if (!DSA_generate_parameters_ex(private, bits, NULL, 0, NULL,
++	    NULL, NULL) || !DSA_generate_key(private)) {
++		DSA_free(private);
++		return SSH_ERR_LIBCRYPTO_ERROR;
++	}
++	k->dsa = private;
++	return 0;
++}
++
++static int
++ssh_dss_copy_public(const struct sshkey *from, struct sshkey *to)
++{
++	const BIGNUM *dsa_p, *dsa_q, *dsa_g, *dsa_pub_key;
++	BIGNUM *dsa_p_dup = NULL, *dsa_q_dup = NULL, *dsa_g_dup = NULL;
++	BIGNUM *dsa_pub_key_dup = NULL;
++	int r = SSH_ERR_INTERNAL_ERROR;
++
++	DSA_get0_pqg(from->dsa, &dsa_p, &dsa_q, &dsa_g);
++	DSA_get0_key(from->dsa, &dsa_pub_key, NULL);
++	if ((dsa_p_dup = BN_dup(dsa_p)) == NULL ||
++	    (dsa_q_dup = BN_dup(dsa_q)) == NULL ||
++	    (dsa_g_dup = BN_dup(dsa_g)) == NULL ||
++	    (dsa_pub_key_dup = BN_dup(dsa_pub_key)) == NULL) {
++		r = SSH_ERR_ALLOC_FAIL;
++		goto out;
++	}
++	if (!DSA_set0_pqg(to->dsa, dsa_p_dup, dsa_q_dup, dsa_g_dup)) {
++		r = SSH_ERR_LIBCRYPTO_ERROR;
++		goto out;
++	}
++	dsa_p_dup = dsa_q_dup = dsa_g_dup = NULL; /* transferred */
++	if (!DSA_set0_key(to->dsa, dsa_pub_key_dup, NULL)) {
++		r = SSH_ERR_LIBCRYPTO_ERROR;
++		goto out;
++	}
++	dsa_pub_key_dup = NULL; /* transferred */
++	/* success */
++	r = 0;
++ out:
++	BN_clear_free(dsa_p_dup);
++	BN_clear_free(dsa_q_dup);
++	BN_clear_free(dsa_g_dup);
++	BN_clear_free(dsa_pub_key_dup);
++	return r;
++}
++
++static int
++ssh_dss_deserialize_public(const char *ktype, struct sshbuf *b,
++    struct sshkey *key)
++{
++	int ret = SSH_ERR_INTERNAL_ERROR;
++	BIGNUM *dsa_p = NULL, *dsa_q = NULL, *dsa_g = NULL, *dsa_pub_key = NULL;
++
++	if (sshbuf_get_bignum2(b, &dsa_p) != 0 ||
++	    sshbuf_get_bignum2(b, &dsa_q) != 0 ||
++	    sshbuf_get_bignum2(b, &dsa_g) != 0 ||
++	    sshbuf_get_bignum2(b, &dsa_pub_key) != 0) {
++		ret = SSH_ERR_INVALID_FORMAT;
++		goto out;
++	}
++	if (!DSA_set0_pqg(key->dsa, dsa_p, dsa_q, dsa_g)) {
++		ret = SSH_ERR_LIBCRYPTO_ERROR;
++		goto out;
++	}
++	dsa_p = dsa_q = dsa_g = NULL; /* transferred */
++	if (!DSA_set0_key(key->dsa, dsa_pub_key, NULL)) {
++		ret = SSH_ERR_LIBCRYPTO_ERROR;
++		goto out;
++	}
++	dsa_pub_key = NULL; /* transferred */
++#ifdef DEBUG_PK
++	DSA_print_fp(stderr, key->dsa, 8);
++#endif
++	/* success */
++	ret = 0;
++ out:
++	BN_clear_free(dsa_p);
++	BN_clear_free(dsa_q);
++	BN_clear_free(dsa_g);
++	BN_clear_free(dsa_pub_key);
++	return ret;
++}
++
++static int
++ssh_dss_deserialize_private(const char *ktype, struct sshbuf *b,
++    struct sshkey *key)
++{
++	int r;
++	BIGNUM *dsa_priv_key = NULL;
++
++	if (!sshkey_is_cert(key)) {
++		if ((r = ssh_dss_deserialize_public(ktype, b, key)) != 0)
++			return r;
++	}
++
++	if ((r = sshbuf_get_bignum2(b, &dsa_priv_key)) != 0)
++		return r;
++	if (!DSA_set0_key(key->dsa, NULL, dsa_priv_key)) {
++		BN_clear_free(dsa_priv_key);
++		return SSH_ERR_LIBCRYPTO_ERROR;
++	}
++	return 0;
++}
++
++static int
++ssh_dss_sign(struct sshkey *key,
++    u_char **sigp, size_t *lenp,
++    const u_char *data, size_t datalen,
++    const char *alg, const char *sk_provider, const char *sk_pin, u_int compat)
++{
++	DSA_SIG *sig = NULL;
++	const BIGNUM *sig_r, *sig_s;
++	u_char digest[SSH_DIGEST_MAX_LENGTH], sigblob[SIGBLOB_LEN];
++	size_t rlen, slen, len, dlen = ssh_digest_bytes(SSH_DIGEST_SHA1);
++	struct sshbuf *b = NULL;
++	int ret = SSH_ERR_INVALID_ARGUMENT;
++
++	if (lenp != NULL)
++		*lenp = 0;
++	if (sigp != NULL)
++		*sigp = NULL;
++
++	if (key == NULL || key->dsa == NULL ||
++	    sshkey_type_plain(key->type) != KEY_DSA)
++		return SSH_ERR_INVALID_ARGUMENT;
++	if (dlen == 0)
++		return SSH_ERR_INTERNAL_ERROR;
++
++	if ((ret = ssh_digest_memory(SSH_DIGEST_SHA1, data, datalen,
++	    digest, sizeof(digest))) != 0)
++		goto out;
++
++	if ((sig = DSA_do_sign(digest, dlen, key->dsa)) == NULL) {
++		ret = SSH_ERR_LIBCRYPTO_ERROR;
++		goto out;
++	}
++
++	DSA_SIG_get0(sig, &sig_r, &sig_s);
++	rlen = BN_num_bytes(sig_r);
++	slen = BN_num_bytes(sig_s);
++	if (rlen > INTBLOB_LEN || slen > INTBLOB_LEN) {
++		ret = SSH_ERR_INTERNAL_ERROR;
++		goto out;
++	}
++	explicit_bzero(sigblob, SIGBLOB_LEN);
++	BN_bn2bin(sig_r, sigblob + SIGBLOB_LEN - INTBLOB_LEN - rlen);
++	BN_bn2bin(sig_s, sigblob + SIGBLOB_LEN - slen);
++
++	if ((b = sshbuf_new()) == NULL) {
++		ret = SSH_ERR_ALLOC_FAIL;
++		goto out;
++	}
++	if ((ret = sshbuf_put_cstring(b, "ssh-dss")) != 0 ||
++	    (ret = sshbuf_put_string(b, sigblob, SIGBLOB_LEN)) != 0)
++		goto out;
++
++	len = sshbuf_len(b);
++	if (sigp != NULL) {
++		if ((*sigp = malloc(len)) == NULL) {
++			ret = SSH_ERR_ALLOC_FAIL;
++			goto out;
++		}
++		memcpy(*sigp, sshbuf_ptr(b), len);
++	}
++	if (lenp != NULL)
++		*lenp = len;
++	ret = 0;
++ out:
++	explicit_bzero(digest, sizeof(digest));
++	DSA_SIG_free(sig);
++	sshbuf_free(b);
++	return ret;
++}
++
++static int
++ssh_dss_verify(const struct sshkey *key,
++    const u_char *sig, size_t siglen,
++    const u_char *data, size_t dlen, const char *alg, u_int compat,
++    struct sshkey_sig_details **detailsp)
++{
++	DSA_SIG *dsig = NULL;
++	BIGNUM *sig_r = NULL, *sig_s = NULL;
++	u_char digest[SSH_DIGEST_MAX_LENGTH], *sigblob = NULL;
++	size_t len, hlen = ssh_digest_bytes(SSH_DIGEST_SHA1);
++	int ret = SSH_ERR_INTERNAL_ERROR;
++	struct sshbuf *b = NULL;
++	char *ktype = NULL;
++
++	if (key == NULL || key->dsa == NULL ||
++	    sshkey_type_plain(key->type) != KEY_DSA ||
++	    sig == NULL || siglen == 0)
++		return SSH_ERR_INVALID_ARGUMENT;
++	if (hlen == 0)
++		return SSH_ERR_INTERNAL_ERROR;
++
++	/* fetch signature */
++	if ((b = sshbuf_from(sig, siglen)) == NULL)
++		return SSH_ERR_ALLOC_FAIL;
++	if (sshbuf_get_cstring(b, &ktype, NULL) != 0 ||
++	    sshbuf_get_string(b, &sigblob, &len) != 0) {
++		ret = SSH_ERR_INVALID_FORMAT;
++		goto out;
++	}
++	if (strcmp("ssh-dss", ktype) != 0) {
++		ret = SSH_ERR_KEY_TYPE_MISMATCH;
++		goto out;
++	}
++	if (sshbuf_len(b) != 0) {
++		ret = SSH_ERR_UNEXPECTED_TRAILING_DATA;
++		goto out;
++	}
++
++	if (len != SIGBLOB_LEN) {
++		ret = SSH_ERR_INVALID_FORMAT;
++		goto out;
++	}
++
++	/* parse signature */
++	if ((dsig = DSA_SIG_new()) == NULL ||
++	    (sig_r = BN_new()) == NULL ||
++	    (sig_s = BN_new()) == NULL) {
++		ret = SSH_ERR_ALLOC_FAIL;
++		goto out;
++	}
++	if ((BN_bin2bn(sigblob, INTBLOB_LEN, sig_r) == NULL) ||
++	    (BN_bin2bn(sigblob + INTBLOB_LEN, INTBLOB_LEN, sig_s) == NULL)) {
++		ret = SSH_ERR_LIBCRYPTO_ERROR;
++		goto out;
++	}
++	if (!DSA_SIG_set0(dsig, sig_r, sig_s)) {
++		ret = SSH_ERR_LIBCRYPTO_ERROR;
++		goto out;
++	}
++	sig_r = sig_s = NULL; /* transferred */
++
++	/* sha1 the data */
++	if ((ret = ssh_digest_memory(SSH_DIGEST_SHA1, data, dlen,
++	    digest, sizeof(digest))) != 0)
++		goto out;
++
++	switch (DSA_do_verify(digest, hlen, dsig, key->dsa)) {
++	case 1:
++		ret = 0;
++		break;
++	case 0:
++		ret = SSH_ERR_SIGNATURE_INVALID;
++		goto out;
++	default:
++		ret = SSH_ERR_LIBCRYPTO_ERROR;
++		goto out;
++	}
++
++ out:
++	explicit_bzero(digest, sizeof(digest));
++	DSA_SIG_free(dsig);
++	BN_clear_free(sig_r);
++	BN_clear_free(sig_s);
++	sshbuf_free(b);
++	free(ktype);
++	if (sigblob != NULL)
++		freezero(sigblob, len);
++	return ret;
++}
++
++static const struct sshkey_impl_funcs sshkey_dss_funcs = {
++	/* .size = */		ssh_dss_size,
++	/* .alloc = */		ssh_dss_alloc,
++	/* .cleanup = */	ssh_dss_cleanup,
++	/* .equal = */		ssh_dss_equal,
++	/* .ssh_serialize_public = */ ssh_dss_serialize_public,
++	/* .ssh_deserialize_public = */ ssh_dss_deserialize_public,
++	/* .ssh_serialize_private = */ ssh_dss_serialize_private,
++	/* .ssh_deserialize_private = */ ssh_dss_deserialize_private,
++	/* .generate = */	ssh_dss_generate,
++	/* .copy_public = */	ssh_dss_copy_public,
++	/* .sign = */		ssh_dss_sign,
++	/* .verify = */		ssh_dss_verify,
++};
++
++const struct sshkey_impl sshkey_dss_impl = {
++	/* .name = */		"ssh-dss",
++	/* .shortname = */	"DSA",
++	/* .sigalg = */		NULL,
++	/* .type = */		KEY_DSA,
++	/* .nid = */		0,
++	/* .cert = */		0,
++	/* .sigonly = */	0,
++	/* .keybits = */	0,
++	/* .funcs = */		&sshkey_dss_funcs,
++};
++
++const struct sshkey_impl sshkey_dsa_cert_impl = {
++	/* .name = */		"ssh-dss-cert-v01@openssh.com",
++	/* .shortname = */	"DSA-CERT",
++	/* .sigalg = */		NULL,
++	/* .type = */		KEY_DSA_CERT,
++	/* .nid = */		0,
++	/* .cert = */		1,
++	/* .sigonly = */	0,
++	/* .keybits = */	0,
++	/* .funcs = */		&sshkey_dss_funcs,
++};
++
++#endif /* WITH_OPENSSL && WITH_DSA */
+diff --git a/ssh-keygen.c b/ssh-keygen.c
+index 5c2d645..2bc36fe 100644
+--- a/ssh-keygen.c
++++ b/ssh-keygen.c
+@@ -78,6 +78,7 @@
+  * Management Part 1 rev 4 section 5.6.1.
+  */
+ #define DEFAULT_BITS		3072
++#define DEFAULT_BITS_DSA	1024 /* ssh-dss uses 160-bit SHA-1 */
+ #define DEFAULT_BITS_ECDSA	256
+ 
+ #define KEY_COMMENT_MAX		(NI_MAXHOST + 1024)
+@@ -184,6 +185,9 @@ type_bits_valid(int type, const char *name, uint32_t *bitsp)
+ 		int nid;
+ 
+ 		switch(type) {
++		case KEY_DSA:
++			*bitsp = DEFAULT_BITS_DSA;
++			break;
+ 		case KEY_ECDSA:
+ 			if (name != NULL &&
+ 			    (nid = sshkey_ecdsa_nid_from_name(name)) > 0)
+@@ -199,6 +203,10 @@ type_bits_valid(int type, const char *name, uint32_t *bitsp)
+ 	}
+ #ifdef WITH_OPENSSL
+ 	switch (type) {
++	case KEY_DSA:
++		if (*bitsp != DEFAULT_BITS_DSA)
++			fatal("Invalid DSA key length: must be 1024 bits");
++		break;
+ 	case KEY_RSA:
+ 		if (*bitsp < SSH_RSA_MINIMUM_MODULUS_SIZE)
+ 			fatal("Invalid RSA key length: minimum is %d bits",
+@@ -249,6 +257,12 @@ ask_filename(struct passwd *pw, const char *prompt)
+ 		name = _PATH_SSH_CLIENT_ID_ED25519;
+ 	else {
+ 		switch (sshkey_type_from_shortname(key_type_name)) {
++#ifdef WITH_DSA
++		case KEY_DSA_CERT:
++		case KEY_DSA:
++			name = _PATH_SSH_CLIENT_ID_DSA;
++			break;
++#endif
+ 		case KEY_ECDSA_CERT:
+ 		case KEY_ECDSA:
+ 			name = _PATH_SSH_CLIENT_ID_ECDSA;
+@@ -360,6 +374,12 @@ do_convert_to_pkcs8(struct sshkey *k)
+ 		    EVP_PKEY_get0_RSA(k->pkey)))
+ 			fatal("PEM_write_RSA_PUBKEY failed");
+ 		break;
++#ifdef WITH_DSA
++	case KEY_DSA:
++		if (!PEM_write_DSA_PUBKEY(stdout, k->dsa))
++			fatal("PEM_write_DSA_PUBKEY failed");
++		break;
++#endif
+ 	case KEY_ECDSA:
+ 		if (!PEM_write_EC_PUBKEY(stdout,
+ 		    EVP_PKEY_get0_EC_KEY(k->pkey)))
+@@ -379,6 +399,12 @@ do_convert_to_pem(struct sshkey *k)
+ 		    EVP_PKEY_get0_RSA(k->pkey)))
+ 			fatal("PEM_write_RSAPublicKey failed");
+ 		break;
++#ifdef WITH_DSA
++	case KEY_DSA:
++		if (!PEM_write_DSA_PUBKEY(stdout, k->dsa))
++			fatal("PEM_write_DSA_PUBKEY failed");
++		break;
++#endif
+ 	case KEY_ECDSA:
+ 		if (!PEM_write_EC_PUBKEY(stdout,
+ 		    EVP_PKEY_get0_EC_KEY(k->pkey)))
+@@ -486,6 +512,10 @@ do_convert_private_ssh2(struct sshbuf *b)
+ 	u_int magic, i1, i2, i3, i4;
+ 	size_t slen;
+ 	u_long e;
++#ifdef WITH_DSA
++	BIGNUM *dsa_p = NULL, *dsa_q = NULL, *dsa_g = NULL;
++	BIGNUM *dsa_pub_key = NULL, *dsa_priv_key = NULL;
++#endif
+ 	BIGNUM *rsa_n = NULL, *rsa_e = NULL, *rsa_d = NULL;
+ 	BIGNUM *rsa_p = NULL, *rsa_q = NULL, *rsa_iqmp = NULL;
+ 	BIGNUM *rsa_dmp1 = NULL, *rsa_dmq1 = NULL;
+@@ -517,6 +547,10 @@ do_convert_private_ssh2(struct sshbuf *b)
+ 
+ 	if (strstr(type, "rsa")) {
+ 		ktype = KEY_RSA;
++#ifdef WITH_DSA
++	} else if (strstr(type, "dsa")) {
++		ktype = KEY_DSA;
++#endif
+ 	} else {
+ 		free(type);
+ 		return NULL;
+@@ -526,6 +560,27 @@ do_convert_private_ssh2(struct sshbuf *b)
+ 	free(type);
+ 
+ 	switch (key->type) {
++#ifdef WITH_DSA
++	case KEY_DSA:
++		if ((dsa_p = BN_new()) == NULL ||
++		    (dsa_q = BN_new()) == NULL ||
++		    (dsa_g = BN_new()) == NULL ||
++		    (dsa_pub_key = BN_new()) == NULL ||
++		    (dsa_priv_key = BN_new()) == NULL)
++			fatal_f("BN_new");
++		buffer_get_bignum_bits(b, dsa_p);
++		buffer_get_bignum_bits(b, dsa_g);
++		buffer_get_bignum_bits(b, dsa_q);
++		buffer_get_bignum_bits(b, dsa_pub_key);
++		buffer_get_bignum_bits(b, dsa_priv_key);
++		if (!DSA_set0_pqg(key->dsa, dsa_p, dsa_q, dsa_g))
++			fatal_f("DSA_set0_pqg failed");
++		dsa_p = dsa_q = dsa_g = NULL; /* transferred */
++		if (!DSA_set0_key(key->dsa, dsa_pub_key, dsa_priv_key))
++			fatal_f("DSA_set0_key failed");
++		dsa_pub_key = dsa_priv_key = NULL; /* transferred */
++		break;
++#endif
+ 	case KEY_RSA:
+ 		if ((r = sshbuf_get_u8(b, &e1)) != 0 ||
+ 		    (e1 < 30 && (r = sshbuf_get_u8(b, &e2)) != 0) ||
+@@ -701,6 +756,15 @@ do_convert_from_pkcs8(struct sshkey **k, int *private)
+ 		(*k)->pkey = pubkey;
+ 		pubkey = NULL;
+ 		break;
++#ifdef WITH_DSA
++	case EVP_PKEY_DSA:
++		if ((*k = sshkey_new(KEY_UNSPEC)) == NULL)
++			fatal("sshkey_new failed");
++		(*k)->type = KEY_DSA;
++		if (((*k)->dsa = EVP_PKEY_get1_DSA(pubkey)) == NULL)
++			fatal("EVP_PKEY_get1_DSA failed");
++		break;
++#endif
+ 	case EVP_PKEY_EC:
+ 		if ((*k = sshkey_new(KEY_UNSPEC)) == NULL)
+ 			fatal("sshkey_new failed");
+@@ -773,6 +837,12 @@ do_convert_from(struct passwd *pw)
+ 			fprintf(stdout, "\n");
+ 	} else {
+ 		switch (k->type) {
++#ifdef WITH_DSA
++		case KEY_DSA:
++			ok = PEM_write_DSAPrivateKey(stdout, k->dsa, NULL,
++			    NULL, 0, NULL, NULL);
++			break;
++#endif
+ 		case KEY_ECDSA:
+ 			ok = PEM_write_ECPrivateKey(stdout,
+ 			    EVP_PKEY_get0_EC_KEY(k->pkey), NULL, NULL, 0,
+@@ -3304,7 +3374,7 @@ usage(void)
+ 	fprintf(stderr,
+ 	    "usage: ssh-keygen [-q] [-a rounds] [-b bits] [-C comment] [-f output_keyfile]\n"
+ 	    "                  [-m format] [-N new_passphrase] [-O option]\n"
+-	    "                  [-t ecdsa|ecdsa-sk|ed25519|ed25519-sk|mldsa44-ed25519|rsa]\n"
++	    "                  [-t dsa|ecdsa|ecdsa-sk|ed25519|ed25519-sk|mldsa44-ed25519|rsa]\n"
+ 	    "                  [-w provider] [-Z cipher]\n"
+ 	    "       ssh-keygen -p [-a rounds] [-f keyfile] [-m format] [-N new_passphrase]\n"
+ 	    "                   [-P old_passphrase] [-Z cipher]\n"
+@@ -3804,6 +3874,11 @@ main(int argc, char **argv)
+ 			n += do_print_resource_record(pw,
+ 			    _PATH_HOST_RSA_KEY_FILE, rr_hostname,
+ 			    print_generic, opts, nopts);
++#ifdef WITH_DSA
++			n += do_print_resource_record(pw,
++			    _PATH_HOST_DSA_KEY_FILE, rr_hostname,
++			    print_generic, opts, nopts);
++#endif
+ 			n += do_print_resource_record(pw,
+ 			    _PATH_HOST_ECDSA_KEY_FILE, rr_hostname,
+ 			    print_generic, opts, nopts);
+diff --git a/ssh-keyscan.c b/ssh-keyscan.c
+index c43bebf..5066e57 100644
+--- a/ssh-keyscan.c
++++ b/ssh-keyscan.c
+@@ -62,6 +62,7 @@ int ssh_port = SSH_DEFAULT_PORT;
+ #define KT_RSA		(1)
+ #define KT_ECDSA	(1<<1)
+ #define KT_ED25519	(1<<2)
++#define KT_DSA		(1<<3)
+ #define KT_ECDSA_SK	(1<<4)
+ #define KT_ED25519_SK	(1<<5)
+ #define KT_MLDSA44_ED25519 (1<<6)
+@@ -239,6 +240,10 @@ keygrab_ssh2(con *c)
+ 	int r;
+ 
+ 	switch (c->c_keytype) {
++	case KT_DSA:
++		myproposal[PROPOSAL_SERVER_HOST_KEY_ALGS] = get_cert ?
++		    "ssh-dss-cert-v01@openssh.com" : "ssh-dss";
++		break;
+ 	case KT_RSA:
+ 		myproposal[PROPOSAL_SERVER_HOST_KEY_ALGS] = get_cert ?
+ 		    "rsa-sha2-512-cert-v01@openssh.com,"
+@@ -747,6 +752,11 @@ main(int argc, char **argv)
+ 				int type = sshkey_type_from_shortname(tname);
+ 
+ 				switch (type) {
++#ifdef WITH_DSA
++				case KEY_DSA:
++					get_keytypes |= KT_DSA;
++					break;
++#endif
+ 				case KEY_ECDSA:
+ 					get_keytypes |= KT_ECDSA;
+ 					break;
+diff --git a/ssh-keysign.c b/ssh-keysign.c
+index fd6cf7c..6edf411 100644
+--- a/ssh-keysign.c
++++ b/ssh-keysign.c
+@@ -200,6 +200,9 @@ main(int argc, char **argv)
+ 
+ 	i = 0;
+ 	/* XXX This really needs to read sshd_config for the paths */
++#ifdef WITH_DSA
++	key_fd[i++] = open(_PATH_HOST_DSA_KEY_FILE, O_RDONLY);
++#endif
+ 	key_fd[i++] = open(_PATH_HOST_ECDSA_KEY_FILE, O_RDONLY);
+ 	key_fd[i++] = open(_PATH_HOST_ED25519_KEY_FILE, O_RDONLY);
+ 	key_fd[i++] = open(_PATH_HOST_RSA_KEY_FILE, O_RDONLY);
+diff --git a/ssh.c b/ssh.c
+index fe660ef..f4bde29 100644
+--- a/ssh.c
++++ b/ssh.c
+@@ -1766,6 +1766,10 @@ main(int ac, char **av)
+ 			L_PUBKEY(_PATH_HOST_ED25519_KEY_FILE, 5);
+ 			L_PUBKEY(_PATH_HOST_RSA_KEY_FILE, 6);
+ 			L_PUBKEY(_PATH_HOST_MLDSA44_ED25519_KEY_FILE, 7);
++#ifdef WITH_DSA
++			L_CERT(_PATH_HOST_DSA_KEY_FILE, 8);
++			L_PUBKEY(_PATH_HOST_DSA_KEY_FILE, 9);
++#endif
+ 			if (loaded == 0)
+ 				debug("HostbasedAuthentication enabled but no "
+ 				   "local public host keys could be loaded.");
+diff --git a/sshconnect.c b/sshconnect.c
+index 3349d8e..d183cc0 100644
+--- a/sshconnect.c
++++ b/sshconnect.c
+@@ -1676,6 +1676,9 @@ show_other_keys(struct hostkeys *hostkeys, struct sshkey *key)
+ {
+ 	int type[] = {
+ 		KEY_RSA,
++#ifdef WITH_DSA
++		KEY_DSA,
++#endif
+ 		KEY_ECDSA,
+ 		KEY_ED25519,
+ 		KEY_MLDSA44_ED25519,
+diff --git a/sshd-auth.c b/sshd-auth.c
+index 3adf1a4..4f265ef 100644
+--- a/sshd-auth.c
++++ b/sshd-auth.c
+@@ -247,6 +247,7 @@ list_hostkey_types(void)
+ 			append_hostkey_type(b, "rsa-sha2-512");
+ 			append_hostkey_type(b, "rsa-sha2-256");
+ 			/* FALLTHROUGH */
++		case KEY_DSA:
+ 		case KEY_ECDSA:
+ 		case KEY_ED25519:
+ 		case KEY_MLDSA44_ED25519:
+@@ -267,6 +268,7 @@ list_hostkey_types(void)
+ 			append_hostkey_type(b,
+ 			    "rsa-sha2-256-cert-v01@openssh.com");
+ 			/* FALLTHROUGH */
++		case KEY_DSA_CERT:
+ 		case KEY_ECDSA_CERT:
+ 		case KEY_ED25519_CERT:
+ 		case KEY_MLDSA44_ED25519_CERT:
+@@ -292,6 +294,7 @@ get_hostkey_public_by_type(int type, int nid, struct ssh *ssh)
+ 	for (i = 0; i < options.num_host_key_files; i++) {
+ 		switch (type) {
+ 		case KEY_RSA_CERT:
++		case KEY_DSA_CERT:
+ 		case KEY_ECDSA_CERT:
+ 		case KEY_ED25519_CERT:
+ 		case KEY_MLDSA44_ED25519_CERT:
+diff --git a/sshd-session.c b/sshd-session.c
+index 1af9bcf..66bf661 100644
+--- a/sshd-session.c
++++ b/sshd-session.c
+@@ -421,6 +421,7 @@ get_hostkey_by_type(int type, int nid, int need_private, struct ssh *ssh)
+ 	for (i = 0; i < options.num_host_key_files; i++) {
+ 		switch (type) {
+ 		case KEY_RSA_CERT:
++		case KEY_DSA_CERT:
+ 		case KEY_ECDSA_CERT:
+ 		case KEY_ED25519_CERT:
+ 		case KEY_ECDSA_SK_CERT:
+diff --git a/sshd.c b/sshd.c
+index da2aba9..5e719f7 100644
+--- a/sshd.c
++++ b/sshd.c
+@@ -1685,6 +1685,7 @@ main(int ac, char **av)
+ 
+ 		switch (keytype) {
+ 		case KEY_RSA:
++		case KEY_DSA:
+ 		case KEY_ECDSA:
+ 		case KEY_ED25519:
+ 		case KEY_MLDSA44_ED25519:
+diff --git a/sshkey.c b/sshkey.c
+index dddfeb4..3d4c28e 100644
+--- a/sshkey.c
++++ b/sshkey.c
+@@ -115,6 +115,10 @@ extern const struct sshkey_impl sshkey_rsa_sha256_impl;
+ extern const struct sshkey_impl sshkey_rsa_sha256_cert_impl;
+ extern const struct sshkey_impl sshkey_rsa_sha512_impl;
+ extern const struct sshkey_impl sshkey_rsa_sha512_cert_impl;
++# ifdef WITH_DSA
++extern const struct sshkey_impl sshkey_dss_impl;
++extern const struct sshkey_impl sshkey_dsa_cert_impl;
++# endif
+ #endif /* WITH_OPENSSL */
+ 
+ const struct sshkey_impl * const keyimpls[] = {
+@@ -147,6 +151,10 @@ const struct sshkey_impl * const keyimpls[] = {
+ 	&sshkey_rsa_sha256_cert_impl,
+ 	&sshkey_rsa_sha512_impl,
+ 	&sshkey_rsa_sha512_cert_impl,
++# ifdef WITH_DSA
++	&sshkey_dss_impl,
++	&sshkey_dsa_cert_impl,
++# endif
+ #endif /* WITH_OPENSSL */
+ 	NULL
+ };
+@@ -435,6 +443,8 @@ sshkey_type_plain(int type)
+ 	switch (type) {
+ 	case KEY_RSA_CERT:
+ 		return KEY_RSA;
++	case KEY_DSA_CERT:
++		return KEY_DSA;
+ 	case KEY_ECDSA_CERT:
+ 		return KEY_ECDSA;
+ 	case KEY_ECDSA_SK_CERT:
+@@ -457,6 +467,8 @@ sshkey_type_certified(int type)
+ 	switch (type) {
+ 	case KEY_RSA:
+ 		return KEY_RSA_CERT;
++	case KEY_DSA:
++		return KEY_DSA_CERT;
+ 	case KEY_ECDSA:
+ 		return KEY_ECDSA_CERT;
+ 	case KEY_ECDSA_SK:
+@@ -3339,6 +3351,20 @@ sshkey_private_to_blob_pem_pkcs8(struct sshkey *key, struct sshbuf *buf,
+ 		goto out;
+ 
+ 	switch (key->type) {
++#ifdef WITH_DSA
++	case KEY_DSA:
++		if (format == SSHKEY_PRIVATE_PEM) {
++			success = PEM_write_bio_DSAPrivateKey(bio, key->dsa,
++			    cipher, passphrase, len, NULL, NULL);
++		} else {
++			if ((pkey = EVP_PKEY_new()) == NULL) {
++				r = SSH_ERR_ALLOC_FAIL;
++				goto out;
++			}
++			success = EVP_PKEY_set1_DSA(pkey, key->dsa);
++		}
++		break;
++#endif
+ 	case KEY_ECDSA:
+ 		if (format == SSHKEY_PRIVATE_PEM) {
+ 			success = PEM_write_bio_ECPrivateKey(bio,
+@@ -3417,6 +3443,7 @@ sshkey_private_to_fileblob(struct sshkey *key, struct sshbuf *blob,
+ {
+ 	switch (key->type) {
+ #ifdef WITH_OPENSSL
++	case KEY_DSA:
+ 	case KEY_ECDSA:
+ 	case KEY_RSA:
+ 	case KEY_ED25519:
+@@ -3594,6 +3621,22 @@ sshkey_parse_private_pem_fileblob(struct sshbuf *blob, int type,
+ 		prv->pkey = pk;
+ 		if ((r = sshkey_check_rsa_length(prv, 0)) != 0)
+ 			goto out;
++#ifdef WITH_DSA
++	} else if (EVP_PKEY_base_id(pk) == EVP_PKEY_DSA &&
++	    (type == KEY_UNSPEC || type == KEY_DSA)) {
++		if ((prv = sshkey_new(KEY_UNSPEC)) == NULL) {
++			r = SSH_ERR_ALLOC_FAIL;
++			goto out;
++		}
++		prv->type = KEY_DSA;
++		if ((prv->dsa = EVP_PKEY_get1_DSA(pk)) == NULL) {
++			r = SSH_ERR_LIBCRYPTO_ERROR;
++			goto out;
++		}
++#ifdef DEBUG_PK
++		DSA_print_fp(stderr, prv->dsa, 8);
++#endif
++#endif
+ 	} else if (EVP_PKEY_base_id(pk) == EVP_PKEY_EC &&
+ 	    (type == KEY_UNSPEC || type == KEY_ECDSA)) {
+ 		if ((prv = sshkey_new(KEY_UNSPEC)) == NULL) {
+diff --git a/sshkey.h b/sshkey.h
+index 43dc948..b253b46 100644
+--- a/sshkey.h
++++ b/sshkey.h
+@@ -30,6 +30,9 @@
+ 
+ #ifdef WITH_OPENSSL
+ #include <openssl/rsa.h>
++#ifdef WITH_DSA
++#include <openssl/dsa.h>
++#endif
+ #include <openssl/ec.h>
+ #include <openssl/ecdsa.h>
+ #include <openssl/evp.h>
+@@ -63,6 +66,8 @@ enum sshkey_types {
+ 	KEY_ED25519_SK_CERT,
+ 	KEY_MLDSA44_ED25519,
+ 	KEY_MLDSA44_ED25519_CERT,
++	KEY_DSA,
++	KEY_DSA_CERT,
+ 	KEY_UNSPEC
+ };
+ 
+@@ -113,6 +118,9 @@ struct sshkey_cert {
+ struct sshkey {
+ 	int	 type;
+ 	int	 flags;
++#ifdef WITH_DSA
++	DSA	*dsa;
++#endif
+ 	/* KEY_ECDSA and KEY_ECDSA_SK */
+ 	int	 ecdsa_nid;	/* NID of curve */
+ 	/* libcrypto-backed keys */
