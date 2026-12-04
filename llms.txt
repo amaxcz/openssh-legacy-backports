@@ -1,0 +1,20 @@
+# OpenSSH Legacy Backports
+
+> Same horse. New shoes.
+> Current upstream OpenSSH as static musl binaries for legacy Debian and Ubuntu.
+
+## Key Facts
+- Package: openssh-legacy-static (Architecture: amd64; Conflicts/Replaces: openssh-client, openssh-server).
+- Sources: upstream OpenSSH release + Ubuntu 26.04 LTS (resolute) musl, OpenSSL, and zlib sources.
+- Format: control.tar.gz + data.tar.xz (dpkg >= 1.16), RSA-4096 GPG signed APT repo.
+- HTTPS endpoint: https://openssh-legacy-backports.dont-stop-me-now.com/
+- Plain HTTP endpoint: http://openssh-legacy-backports.dont-stop-me-now.com/
+- Source code & documentation: https://github.com/amaxcz/openssh-legacy-backports
+- Machine-readable release manifest: https://openssh-legacy-backports.dont-stop-me-now.com/releases.json
+- OpenPGP RSA-4096 fingerprint: 8DDAA69FDE6C2B8A76D1EEBC6C9703C987E8BE47
+- key.gpg SHA-256: f48f48984ec7baafb4ca0156c9fe9f9b800e7ede809ec72acb6d19d3e33ebd02
+- key.asc SHA-256: d7f3f0da42ddedc9c8b162523a2f893e838877f5a7d138b191c867c39dee47a5
+- Last repository build: 2026-12-04T23:24:03Z
+
+## Published Packages
+- openssh-legacy-static (10.6p2-1~amaxcz.20261204.1634, amd64, 5315008 bytes): https://openssh-legacy-backports.dont-stop-me-now.com/pool/main/o/openssh-legacy-static/openssh-legacy-static_10.6p2-1~amaxcz.20261204.1634_amd64.deb | sha256=c76442da4a458894f0df995b9bfdd4f9059fd24ca561419714b8341a1ec0122f

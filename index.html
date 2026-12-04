@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<meta name="robots" content="index, follow">
+<meta name="author" content="Aleksey Maximov">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0f172a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f8fafc" media="(prefers-color-scheme: light)">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<title>OpenSSH Legacy Backports — Modern OpenSSH for Legacy Linux</title>
+<meta name="description" content="Current upstream OpenSSH built as static musl binaries for legacy Debian and Ubuntu, with no host glibc or OpenSSL upgrade.">
+<meta name="keywords" content="openssh, openssh-legacy-static, Debian 7 Wheezy, Debian 8 Jessie, Debian 9 Stretch, Debian 10 Buster, Debian 11 Bullseye, Ubuntu 12.04 Precise, Ubuntu 14.04 Trusty, Ubuntu 16.04 Xenial, OpenSSH, sshd, SFTP, SCP, musl, OpenSSL, APT repository">
+<link rel="canonical" href="https://openssh-legacy-backports.dont-stop-me-now.com/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="OpenSSH Legacy Backports">
+<meta property="og:title" content="OpenSSH Legacy Backports — Modern OpenSSH for Legacy Linux">
+<meta property="og:description" content="Current upstream OpenSSH built as static musl binaries for legacy Debian and Ubuntu, with no host glibc or OpenSSL upgrade.">
+<meta property="og:url" content="https://openssh-legacy-backports.dont-stop-me-now.com/">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="OpenSSH Legacy Backports — Modern OpenSSH for Legacy Linux">
+<meta name="twitter:description" content="Current upstream OpenSSH built as static musl binaries for legacy Debian and Ubuntu, with no host glibc or OpenSSL upgrade.">
+<style>
+:root{--bg:#ffffff;--fg:#1e293b;--muted:#475569;--card:#f8fafc;--border:#e2e8f0;--code-bg:#f1f5f9;--link:#0369a1}
+@media (prefers-color-scheme:dark){:root{--bg:#0f172a;--fg:#e2e8f0;--muted:#94a3b8;--card:#1e293b;--border:#334155;--code-bg:#0b1120;--link:#38bdf8}}
+*{box-sizing:border-box}
+body{font-family:system-ui,-apple-system,sans-serif;max-width:1120px;margin:2rem auto;padding:0 1rem;line-height:1.55;background:var(--bg);color:var(--fg)}
+a{color:var(--link);text-decoration:none}a:hover{text-decoration:underline}
+h1{margin-bottom:.25rem;font-size:1.9rem}h2{margin-top:2rem;border-bottom:1px solid var(--border);padding-bottom:.35rem}h3{margin-top:1.25rem}
+.subtitle{margin:0 0 1rem;color:var(--muted);font-size:1.05rem;font-weight:500}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:.85rem;margin:1.25rem 0 1.5rem}
+.card{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:.85rem 1rem}
+.card h3{margin:0 0 .3rem;font-size:1rem}.card p{margin:0;color:var(--muted);font-size:.9rem}
+pre,code{background:var(--code-bg);padding:2px 5px;border-radius:4px;font-size:.88em;border:1px solid var(--border)}
+pre{padding:12px;overflow:auto}pre code{border:none;padding:0}
+.table-wrap{overflow-x:auto;margin-top:.85rem}
+table{border-collapse:collapse;width:100%}
+th,td{border:1px solid var(--border);padding:6px 8px;text-align:left;vertical-align:top}
+th{background:var(--card);white-space:nowrap}
+.sha256 code{word-break:break-all;font-size:.8em}
+.chain{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:.75rem;margin:1rem 0}
+.chain-step{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:.75rem .9rem}
+.chain-step strong{display:block;margin-bottom:.25rem;font-size:.92rem}
+.chain-step span{color:var(--muted);font-size:.85rem}
+footer{font-size:.9rem;color:var(--muted);margin-top:1.75rem}
+hr{border:0;border-top:1px solid var(--border);margin:2rem 0 1rem}
+</style></head>
+<body><h1>OpenSSH Legacy Backports</h1>
+<p class="subtitle">Same horse. New shoes.</p>
+<p><a href="https://github.com/amaxcz/openssh-legacy-backports">Project source on GitHub</a></p>
+<p><strong>Run current upstream OpenSSH on older Debian and Ubuntu systems without replacing the host's <code>glibc</code> or OpenSSL.</strong></p>
+<p>The package includes the OpenSSH client, server executable, key tools, and SFTP utilities as static <code>musl</code> binaries for the <code>amd64</code> x86-64-v1 baseline. OpenSSH comes from the pinned upstream portable release; <code>musl</code>, OpenSSL, and <code>zlib</code> are built from Ubuntu 26.04 LTS (<code>resolute</code>) source packages with Ubuntu patches applied. The repository is signed with RSA-4096 and served over HTTP and HTTPS.</p>
+<p>A migration, an urgent backup to off-site storage, or a contractor who needs access to one machine can put SSH on a public IP. A temporary firewall rule can leave an obsolete <code>sshd</code> answering connections for months, even while the old application stays behind its reverse proxy. OpenSSH Legacy Backports lets you update that daemon on an end-of-life system without replacing its <code>glibc</code>. You decide who can reach the host and when that access ends.</p>
+<div class="cards">
+<div class="card"><h3><a href="#packages">Portable binaries</a></h3><p>Static <code>musl</code> executables with no host <code>glibc</code> or shared OpenSSL dependency.</p></div>
+<div class="card"><h3><a href="#tools">SSH &amp; SFTP tools</a></h3><p>Client, <code>sshd</code>, agent, key-management, SCP, and SFTP executables.</p></div>
+<div class="card"><h3><a href="#server">Server integration</a></h3><p>Includes systemd and SysV service files and keeps existing host keys and SSH configuration.</p></div>
+<div class="card"><h3><a href="#supported">Legacy package format</a></h3><p><code>control.tar.gz</code> and <code>data.tar.xz</code> for older <code>dpkg</code> releases.</p></div>
+</div>
+<h2>What changes from the distribution package?</h2>
+<div class="table-wrap"><table><thead><tr><th>Area</th><th>Distribution package</th><th>OpenSSH Legacy Backports</th></tr></thead><tbody>
+<tr><td>OpenSSH release</td><td>Version maintained by that distribution</td><td>Pinned upstream portable release</td></tr>
+<tr><td>Runtime libraries</td><td>Uses host <code>glibc</code> and shared libraries</td><td>Static <code>musl</code>, OpenSSL, and <code>zlib</code></td></tr>
+<tr><td>CPU baseline</td><td>Set by the distribution build</td><td><code>x86-64-v1</code> (<code>-march=x86-64</code>)</td></tr>
+<tr><td>Package compression</td><td>May use newer formats unsupported by old <code>dpkg</code></td><td><code>control.tar.gz</code> + <code>data.tar.xz</code></td></tr>
+</tbody></table></div>
+<h2 id="supported">Supported Systems</h2>
+<p>Architecture: <code>amd64</code>; compiled with <code>-march=x86-64 -mtune=generic</code>. These are compatibility targets; CI builds on Ubuntu 26.04.</p>
+<div class="table-wrap"><table><thead><tr><th>Distribution</th><th>Compatibility target releases</th><th>Test status</th></tr></thead><tbody>
+<tr><td>Debian</td><td>7–11</td><td>Builds run on Ubuntu 26.04; target releases are not individually tested</td></tr>
+<tr><td>Ubuntu</td><td>12.04–20.04</td><td>Builds run on Ubuntu 26.04; target releases are not individually tested</td></tr>
+<tr><td>Linux Mint</td><td>Corresponding Ubuntu-based releases</td><td>Compatibility target</td></tr>
+</tbody></table></div>
+<h2 id="server">Server setup and package replacement</h2>
+<p>The package supplies <code>ssh.service</code> (also available as <code>sshd.service</code>) and a SysV init script. It keeps existing <code>/etc/ssh/sshd_config</code> and host keys. The installer checks the configuration with <code>sshd -t</code> before requesting a start or restart.</p>
+<p>The SFTP server is installed at <code>/usr/lib/openssh/sftp-server</code>. As on Debian and Ubuntu, <code>/usr/lib/sftp-server</code> is a relative symlink to it, so existing <code>Subsystem sftp</code> directives can use either path.</p>
+<p>The static server runs without PAM or the host's glibc NSS modules. Check how your accounts resolve and authenticate before migrating a server that uses PAM, LDAP or SSSD. Linux 3.2 as shipped upstream lacks the seccomp interfaces this build needs for incoming SSH sessions.</p>
+<p>Review APT's proposed removals before installing. This package replaces the distribution's OpenSSH client, server and SFTP server. For a fresh server, supply a valid configuration and host keys. When upgrading over SSH, keep the current session open and verify a new login before closing it.</p>
+<h2 id="apt-config">APT Configuration</h2>
+<h3>Option 1 — HTTPS with <code>signed-by</code> (Debian 9+, Ubuntu 16.04+)</h3>
+<p>Use HTTPS with scoped keyring verification on systems that already support TLS 1.2+ and <code>signed-by=</code>:</p>
+<pre>TEMP_KEYRING=$(mktemp) &amp;&amp; \
+curl -fsSL -o &quot;$TEMP_KEYRING&quot; \
+  https://openssh-legacy-backports.dont-stop-me-now.com/key.gpg \
+  &amp;&amp; echo &quot;f48f48984ec7baafb4ca0156c9fe9f9b800e7ede809ec72acb6d19d3e33ebd02  $TEMP_KEYRING&quot; \
+    | sha256sum -c - \
+  &amp;&amp; install -d -m 0755 /etc/apt/keyrings \
+  &amp;&amp; install -m 0644 &quot;$TEMP_KEYRING&quot; \
+    /etc/apt/keyrings/dont-stop-me-now-archive-keyring.gpg \
+  &amp;&amp; echo &quot;deb [signed-by=/etc/apt/keyrings/dont-stop-me-now-archive-keyring.gpg] https://openssh-legacy-backports.dont-stop-me-now.com legacy main&quot; \
+    &gt; /etc/apt/sources.list.d/openssh-legacy-backports.list \
+  &amp;&amp; apt-get update \
+  &amp;&amp; apt-get install openssh-legacy-static; \
+rm -f &quot;$TEMP_KEYRING&quot;</pre>
+<h3>Option 2 — Plain HTTP (Debian 7, Ubuntu 12.04, outdated CA stores)</h3>
+<p>Use plain HTTP when your system's current CA bundle or legacy GnuTLS cannot verify modern HTTPS endpoints yet. Package authenticity is still verified by the RSA-4096 GPG signature and pinned SHA-256 key checksum (verify the checksum independently against <a href="https://github.com/amaxcz/openssh-legacy-backports">GitHub over HTTPS</a> if downloading the key over HTTP).</p>
+<pre>TEMP_KEYRING=$(mktemp) &amp;&amp; \
+wget -qO &quot;$TEMP_KEYRING&quot; \
+  http://openssh-legacy-backports.dont-stop-me-now.com/key.gpg \
+  &amp;&amp; echo &quot;f48f48984ec7baafb4ca0156c9fe9f9b800e7ede809ec72acb6d19d3e33ebd02  $TEMP_KEYRING&quot; \
+    | sha256sum -c - \
+  &amp;&amp; install -m 0644 &quot;$TEMP_KEYRING&quot; \
+    /etc/apt/trusted.gpg.d/dont-stop-me-now-archive-keyring.gpg \
+  &amp;&amp; echo &quot;deb http://openssh-legacy-backports.dont-stop-me-now.com legacy main&quot; \
+    &gt; /etc/apt/sources.list.d/openssh-legacy-backports.list \
+  &amp;&amp; apt-get update \
+  &amp;&amp; apt-get install openssh-legacy-static; \
+rm -f &quot;$TEMP_KEYRING&quot;</pre>
+<p>Public keys: <a href="key.asc"><code>key.asc</code></a> (ASCII-armored) · <a href="key.gpg"><code>key.gpg</code></a> (binary keyring for <code>/etc/apt/keyrings/</code> or <code>/etc/apt/trusted.gpg.d/</code>)</p>
+<ul><li><strong>OpenPGP Fingerprint:</strong> <code>8DDA A69F DE6C 2B8A 76D1 EEBC 6C97 03C9 87E8 BE47</code></li><li><strong>SHA-256 (<code>key.gpg</code>):</strong> <code>f48f48984ec7baafb4ca0156c9fe9f9b800e7ede809ec72acb6d19d3e33ebd02</code></li><li><strong>SHA-256 (<code>key.asc</code>):</strong> <code>d7f3f0da42ddedc9c8b162523a2f893e838877f5a7d138b191c867c39dee47a5</code></li></ul>
+<h2 id="packages">Published Packages</h2>
+<p>Repository updated: <code>2026-12-04 23:24 UTC</code> (1 package(s))</p>
+<div class="table-wrap"><table><thead><tr><th>Package</th><th>Version</th><th>Arch</th><th>Size</th><th>File</th><th>SHA-256</th></tr></thead>
+<tbody><tr><td><code>openssh-legacy-static</code></td><td><code>10.6p2-1~amaxcz.20261204.1634</code></td><td><code>amd64</code></td><td>5.07 MiB</td><td><a href="pool/main/o/openssh-legacy-static/openssh-legacy-static_10.6p2-1~amaxcz.20261204.1634_amd64.deb"><code>openssh-legacy-static_10.6p2-1~amaxcz.20261204.1634_amd64.deb</code></a></td><td class="sha256"><code>c76442da4a458894f0df995b9bfdd4f9059fd24ca561419714b8341a1ec0122f</code></td></tr></tbody></table></div>
+<h2 id="tools">Included executables</h2>
+<div class="table-wrap"><table><thead><tr><th>Category</th><th>Included</th></tr></thead><tbody>
+<tr><td><strong>Client</strong></td><td><code>ssh</code>, <code>scp</code>, <code>sftp</code>, <code>ssh-agent</code>, <code>ssh-add</code></td></tr>
+<tr><td><strong>Server</strong></td><td><code>sshd</code>, <code>sftp-server</code>, <code>ssh-keysign</code></td></tr>
+<tr><td><strong>Keys and diagnostics</strong></td><td><code>ssh-keygen</code>, <code>ssh-keyscan</code></td></tr>
+<tr><td><strong>Static libraries</strong></td><td><code>musl</code>, OpenSSL, <code>zlib</code></td></tr>
+</tbody></table></div>
+<h2>Verify Your Installation</h2>
+<pre>apt-cache policy openssh-legacy-static
+ssh -V
+ldd /usr/bin/ssh || true</pre>
+<h2>Server Updates</h2>
+<p>Schedule SSH server updates for a maintenance window. Keep your current session open and verify a new login and file transfer before closing it. Keep a copy of the previous package for rollback.</p>
+<p>For staged migration of DSA host keys and user login keys, see the <a href="https://github.com/amaxcz/openssh-legacy-backports/blob/main/docs/dsa-key-migration.md">DSA key migration guide</a>.</p>
+<h2>Automatic Updates (<code>unattended-upgrades</code>)</h2>
+<p>To allow unattended-upgrades to install updated OpenSSH Legacy Backports packages, add <code>/etc/apt/apt.conf.d/55unattended-upgrades-openssh-legacy</code>:</p>
+<pre>Unattended-Upgrade::Origins-Pattern {
+    &quot;origin=openssh-legacy-backports,archive=legacy&quot;;
+};</pre>
+<p>This adds this repository to the allowed origins. <code>unattended-upgrades</code> must already be installed and scheduled on the machine.</p>
+<h2 id="security">Security &amp; Upstream Verification</h2>
+<p>The pinned OpenSSH portable release is checked against its SHA-256 and release-key signature. Pinned <code>musl</code>, OpenSSL, and <code>zlib</code> source packages are fetched from Ubuntu 26.04 LTS (<code>resolute</code>) through authenticated APT metadata and unpacked with Ubuntu patches applied. The repository metadata is signed with an RSA-4096 key.</p>
+<hr>
+<footer><p>More projects: <a href="https://dont-stop-me-now.com/">dont-stop-me-now.com</a> · Project: <a href="https://github.com/amaxcz/openssh-legacy-backports">https://github.com/amaxcz/openssh-legacy-backports</a> · &copy; 2026 <a href="https://github.com/amaxcz">Aleksey Maximov</a>. Packaging tools: MIT License.</p>
+<p>Built from upstream OpenSSH and Ubuntu 26.04 LTS (<code>resolute</code>) dependency sources (<code>openssh</code>, <code>musl</code>, <code>OpenSSL</code>, <code>zlib</code>). Provided as-is without warranty.</p></footer>
+</body></html>

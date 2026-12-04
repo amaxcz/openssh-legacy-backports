@@ -1,0 +1,43 @@
+-----BEGIN PGP SIGNED MESSAGE-----
+Hash: SHA512
+
+Origin: openssh-legacy-backports
+Label: OpenSSH Legacy Backports
+Suite: legacy
+Codename: legacy
+Date: Fri, 04 Dec 2026 23:24:03 GMT
+Architectures: amd64
+Components: main
+Description: Upstream OpenSSH statically linked with musl, OpenSSL, and zlib for legacy Debian and Ubuntu.
+Acquire-By-Hash: yes
+MD5Sum:
+ 6e14c818f106bdee00ecdad6136ea4fb              905 main/binary-amd64/Packages
+ 71f124ae279170d54dbcec6a68610572              509 main/binary-amd64/Packages.gz
+ b1435c50fa1b2839f36f3debac21636c              584 main/binary-amd64/Packages.xz
+ 96e35d79bfd1f17044cb38b870dc795c              117 main/binary-amd64/Release
+SHA1:
+ 1a17e13cd0c19f584b8e400cba104c17953fe65a              905 main/binary-amd64/Packages
+ 876d19a9ab0bd5ff881ad3ccf451fa119c21d9f6              509 main/binary-amd64/Packages.gz
+ 2e55140e55ad9db37ffdf1a33022e75c1b5f57b7              584 main/binary-amd64/Packages.xz
+ 941babd7da0d5e27e925cd19905d4f396ba695d6              117 main/binary-amd64/Release
+SHA256:
+ 4519dc85541a36205d20a522572bb946ba72b9e49c914f39576a263235c5dd89              905 main/binary-amd64/Packages
+ e9b26346bffa70053109f841271d42241f7a9c77cae6be8b2549c317a043f8a5              509 main/binary-amd64/Packages.gz
+ 4a4a5447c4fefb917999eb9e27c887ec4692018cfc74f97d8fe36c7ae175a559              584 main/binary-amd64/Packages.xz
+ 5f13e89a161170d65dc1d6c52735eb2e7b393a431df14cdd9559d6b464be1005              117 main/binary-amd64/Release
+-----BEGIN PGP SIGNATURE-----
+
+iQIzBAEBCgAdFiEEjdqmn95sK4p20e68bJcDyYfovkcFAmsTS5MACgkQbJcDyYfo
+vkdP1w//WUoK4IkFNOk42T8CfaPTpcp12b9tQY7EsV6IL0jXnyu21//7jERJadjG
+IM40H62HIeYENkS1cM1ppQde/5DEw+JANPdT6p5iXAjJ9jbhjxArJ3kKsgrOAAtp
+VSf+omd4i9KlS5JINWVqapsqQ5YKH168kYWrF7lowPqMrD7MQ7uvzwBFJmNQJodw
+Ov2+lWwtb/vxfBug8JfVW8st/E/9xxT+q9y0OFlTCeH7/UJy54NynbBeVxKiqUuB
+jgvUN5Upw3hdZc5e0SzK2rt83Qdexco1uL4TBiSurCDN3VC3aLzB8k25H9HaCPjf
+1XO+tE1de1Yac4jYsbLxTJ2t25z/uHJqfVh2x0NQbuD9Ujn0gbq+38EfleE8Ag/x
+RluLdtv+fo0rCY1wG6aA4ONz/8pEo8+8tuHIzt1+OaZaItyOypcPR2sVHG1GAntu
+Appr9LoOXeMFjX6oaqKyjV3/ihWYvyRTkm1lNlk2eKl5Qi7LddrL1FOAGJaGUFl4
+nENQBE6zkpomRDWrhTysYt6sUcQeGEYEC9WKvn7J48Faq3i9rImMxLQ+e7PvyZSO
+zd6UjjNo63vZDZV7mLqPBBQpWsxlU74sxHjbTyB0SjUdWheWCkYrgzuw0S5iqvX9
+/rX5mp/nMu74SNRZTSVnWoD5ORl/oLZaHqOjWnFAXDk732IxVAI=
+=/q4O
+-----END PGP SIGNATURE-----
