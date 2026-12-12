@@ -1,0 +1,22 @@
+{
+  "generated_at": "2026-12-12T02:36:19Z",
+  "generator": {
+    "apt_repo": "2026.12.02.1314",
+    "deb_utils": "2026.12.02.1314"
+  },
+  "openpgp_fingerprint": "8DDAA69FDE6C2B8A76D1EEBC6C9703C987E8BE47",
+  "key_gpg_sha256": "f48f48984ec7baafb4ca0156c9fe9f9b800e7ede809ec72acb6d19d3e33ebd02",
+  "key_asc_sha256": "d7f3f0da42ddedc9c8b162523a2f893e838877f5a7d138b191c867c39dee47a5",
+  "suite": "legacy",
+  "component": "main",
+  "packages": [
+    {
+      "package": "openssh-legacy-static",
+      "version": "10.6p2-1+amaxcz.20261211.0440",
+      "architecture": "amd64",
+      "filename": "pool/main/o/openssh-legacy-static/openssh-legacy-static_10.6p2-1+amaxcz.20261211.0440_amd64.deb",
+      "size": 5314074,
+      "sha256": "39f196f4ae339ad99bfcaa20b3a8676013e8fa17bb2dcdfcf8073bd6cbfea94c"
+    }
+  ]
+}

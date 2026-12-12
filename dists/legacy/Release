@@ -1,0 +1,24 @@
+Origin: openssh-legacy-backports
+Label: OpenSSH Legacy Backports
+Suite: legacy
+Codename: legacy
+Date: Sat, 12 Dec 2026 02:36:19 GMT
+Architectures: amd64
+Components: main
+Description: Upstream OpenSSH statically linked with musl, OpenSSL, and zlib for legacy Debian and Ubuntu.
+Acquire-By-Hash: yes
+MD5Sum:
+ 4bb8a475421f89d8373c3245068061b6              921 main/binary-amd64/Packages
+ 84bb02798f9761dd8224c32543fbad87              517 main/binary-amd64/Packages.gz
+ 03f409c38c4756901b4e2d21dae3e29a              596 main/binary-amd64/Packages.xz
+ 96e35d79bfd1f17044cb38b870dc795c              117 main/binary-amd64/Release
+SHA1:
+ 9be3977424e1b2790bab8a58156fbe1fce40afcf              921 main/binary-amd64/Packages
+ 1a406036ba64b665bc8e713602d9ef1df473ce6c              517 main/binary-amd64/Packages.gz
+ 5230305bfcd9f58e7bc4dc50f2b59cc5ba29b705              596 main/binary-amd64/Packages.xz
+ 941babd7da0d5e27e925cd19905d4f396ba695d6              117 main/binary-amd64/Release
+SHA256:
+ fac74e5c31eefca9b80f6f5a941fe31e6afa048004286510428906be71f4c1e4              921 main/binary-amd64/Packages
+ 57a827a42f99a31f56faee79c08e3a38c38ddd886293b78c134d9c6cd2b564b3              517 main/binary-amd64/Packages.gz
+ 517f5bdd83f090f86511dca596bb5718910841a681ef5da48953a2c59cb3dc65              596 main/binary-amd64/Packages.xz
+ 5f13e89a161170d65dc1d6c52735eb2e7b393a431df14cdd9559d6b464be1005              117 main/binary-amd64/Release
