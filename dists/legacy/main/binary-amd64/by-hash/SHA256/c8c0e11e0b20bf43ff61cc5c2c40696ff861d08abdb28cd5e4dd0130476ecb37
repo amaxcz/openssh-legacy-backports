@@ -1,0 +1,20 @@
+Package: openssh-legacy-static
+Version: 10.7p1-1+amaxcz.20261229.0959
+Architecture: amd64
+Maintainer: amaxcz <amaxcz@users.noreply.github.com>
+Installed-Size: 61155
+Suggests: xauth
+Conflicts: openssh-client, openssh-server, openssh-sftp-server
+Replaces: openssh-client, openssh-server, openssh-sftp-server
+Provides: ssh, openssh-client, openssh-server, openssh-sftp-server
+Section: net
+Priority: optional
+Homepage: https://github.com/amaxcz/openssh-legacy-backports
+Description: Static OpenSSH client and server for legacy Debian/Ubuntu
+ Upstream OpenSSH executables statically linked with musl, OpenSSL
+ and zlib for legacy amd64 systems.
+Filename: pool/main/o/openssh-legacy-static/openssh-legacy-static_10.7p1-1+amaxcz.20261229.0959_amd64.deb
+Size: 5378736
+MD5sum: 7e765d01a7ef085fc8420a8139a8ff39
+SHA1: 2d5d6909b5f724a3951b9582a0c0ec5179e74de3
+SHA256: 8684e6e08b48e46bd6e40db194fb1cb6750ed435e8b2a2e7f123315f131bd033

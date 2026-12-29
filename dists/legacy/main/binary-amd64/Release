@@ -1,0 +1,5 @@
+Origin: openssh-legacy-backports
+Label: OpenSSH Legacy Backports
+Archive: legacy
+Component: main
+Architecture: amd64
